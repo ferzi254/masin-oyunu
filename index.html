@@ -7,6 +7,18 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Maşın Şəhərciyi</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="ikon-180.png">
+<link rel="icon" type="image/png" href="ikon-192.png">
+<meta name="apple-mobile-web-app-title" content="Maşınlar">
+<script>addEventListener('beforeinstallprompt', e => { e.preventDefault(); window.QUR = e; });</script>
+<style>
+  #qur { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; display: none; border: 3px solid #fff; border-radius: 999px; padding: 11px 22px; background: #1c7ed6; color: #fff; font: 800 17px system-ui, "Segoe UI", Roboto, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,.3); white-space: nowrap; }
+  #yol { position: fixed; inset: 0; z-index: 6; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); padding: 18px; }
+  #yol div { max-width: 340px; background: #fff; color: #222; border-radius: 18px; padding: 20px 22px; font: 17px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+  #yol b { display: block; font-size: 20px; margin-bottom: 8px; } #yol ol { margin: 0 0 14px; padding-left: 22px; }
+  #yol button { width: 100%; border: 0; border-radius: 12px; padding: 13px; background: #34c759; color: #fff; font: 800 17px system-ui, sans-serif; }
+</style>
 <meta name="description" content="Balaca uşaqlar üçün maşın oyunu: altı oyuncaq maşını barmaqla və ya siçanla uzun yolda sürmək, ulduz saymaq, qol vurmaq, palçıq və maşın yuma, svetofor, tunel. İkinci oyunda maşınlar öz rəngindəki qaraja salınır. Rəngli, yuxarıdan baxış, tam ekran. Toy car town game for toddlers: drive, count stars, sort cars into colour garages.">
 <style>
   html, body {
@@ -1854,6 +1866,28 @@ requestAnimationFrame(frame);
 window.__ms = { cars, ball, cones, props, T, popups, pointers, light, mouse, cam, road, chips, roadAt, miniGeom, get world() { return { WW, WH }; }, balloons, flyers, fwQueue, parts, get shake() { return shake; }, get trk() { return trk; }, get eng() { return !!eng; }, get fuelT() { return fuelT; }, get stars() { return stars; }, get starGot() { return starGot; }, get starN() { return starN; }, get goals() { return goals; }, get voice() { return azVoice ? azVoice.name : null; }, get mode() { return mode; }, get garages() { return garages; }, get round() { return round; }, get level() { return level; }, get dims() { return { W, H, U, ROT }; }, go,
   step(n = 60, dt = 1 / 60) { for (let i = 0; i < n; i++) { time += dt; update(dt); } render(); } };
 })();
+</script>
+<button id="qur" type="button">Telefona yüklə</button>
+<div id="yol" role="dialog" aria-modal="true"><div><b>Telefona yükləmək</b><ol></ol><button type="button">Aydındır</button></div></div>
+<script>
+{ // Telefona yükləmə: düymə yalnız başlanğıc ekranında görünür, oyun başlayanda itir
+  const qur = document.getElementById('qur'), yol = document.getElementById('yol');
+  const qurulub = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches && !document.fullscreenElement || navigator.standalone;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const telefon = ios || /Android/.test(navigator.userAgent);
+  let bitdi = false;
+  const yenile = () => { qur.style.display = !bitdi && !qurulub() && (window.QUR || telefon) && window.__ms && __ms.mode === 'start' ? 'block' : 'none'; };
+  setInterval(yenile, 300);
+  addEventListener('appinstalled', () => { bitdi = true; window.QUR = null; yenile(); });
+  qur.onclick = async () => {
+    if (window.QUR) { const q = window.QUR; window.QUR = null; q.prompt(); try { await q.userChoice; } catch (e) { /* keç */ } return; }
+    const addim = ios ? ['Linki <strong>Safari</strong>-də açın.', 'Aşağıdakı <strong>Paylaş</strong> düyməsinə toxunun (yuxarı oxlu kvadrat).', '<strong>«Ana ekrana əlavə et»</strong> seçin (Add to Home Screen).']
+      : ['Linki <strong>Chrome</strong>-da açın.', 'Yuxarıda <strong>üç nöqtəyə</strong> (⋮) toxunun.', '<strong>«Ana ekrana əlavə et»</strong> və ya «Tətbiqi quraşdır» seçin.'];
+    yol.querySelector('ol').innerHTML = addim.map(x => '<li>' + x + '</li>').join(''); yol.style.display = 'flex';
+  };
+  yol.querySelector('button').onclick = () => { yol.style.display = 'none'; };
+  if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 </script>
 </body>
 </html>
