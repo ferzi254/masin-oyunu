@@ -139,8 +139,24 @@ const ROAD_U = [[3.4, 8.0], [4.6, 4.2], [9.0, 2.6], [14.0, 3.4], [19.0, 2.6], [2
 const SEG = 16;                            // iki nöqtə arasında neçə hissə
 const road = { pts: [], len: [0], total: 1, path: null };
 function wu(x, y) { return { x: x * TW / WORLD_U[0], y: y * TH / WORLD_U[1] }; }
-function setWorld() { if (mode === 'table') { WW = TW; WH = TH; } else { WW = W; WH = H; cam.x = 0; cam.y = 0; cam.focus = null; cam.goto = null; } }
-function clampCam() { cam.x = clamp(cam.x, 0, Math.max(0, WW - W)); cam.y = clamp(cam.y, 0, Math.max(0, WH - H)); }
+// Böyütmə: Z = 1 adi görünüşdür, 2 iki dəfə yaxın, ən kiçik qiymətdə demək olar bütün şəhər görünür. Yalnız masa dünyasında işləyir.
+const ZMAX = 2.2;
+let Z = 1, zoomGoal = 1, zoomPick = store.get('ms.zoom', 1), pinch = null;
+const vw = () => W / Z, vh = () => H / Z;                    // ekranın dünyada tutduğu en və hündürlük
+function clampZ(z) { return clamp(+z || 1, Math.min(1, Math.max(W / WW, H / WH)), ZMAX); }
+function toScene(p) { return { x: p.x / Z + cam.x, y: p.y / Z + cam.y }; }        // ekrandakı nöqtənin dünyadakı yeri
+function zoomAt(z, sx, sy) {                                  // (sx, sy) altındakı yer böyüyəndə də yerində qalır
+  const wx = cam.x + sx / Z, wy = cam.y + sy / Z;
+  Z = clampZ(z); cam.x = wx - sx / Z; cam.y = wy - sy / Z; clampCam();
+}
+function zoomStep(dir) { zoomGoal = clampZ(zoomGoal * Math.pow(1.4, dir)); keepZoom(); }
+function keepZoom() { zoomPick = Math.round(zoomGoal * 1000) / 1000; store.set('ms.zoom', zoomPick); }
+function setWorld() {
+  if (mode === 'table') { WW = TW; WH = TH; Z = zoomGoal = clampZ(zoomPick); }
+  else { WW = W; WH = H; Z = zoomGoal = 1; cam.x = 0; cam.y = 0; cam.focus = null; cam.goto = null; }
+  pinch = null;
+}
+function clampCam() { cam.x = clamp(cam.x, 0, Math.max(0, WW - vw())); cam.y = clamp(cam.y, 0, Math.max(0, WH - vh())); }
 function buildRoad() {
   const Pn = ROAD_U.map(([x, y]) => { const q = wu(x, y); return [q.x, q.y]; }), n = Pn.length, pts = [];
   for (let i = 0; i < n; i++) {
@@ -581,7 +597,7 @@ function drawCar(c) {
   const [ex, ey, er] = EYES[c.type];
   let lx = 1, ly = 0;
   if (mouse.on && !held) {
-    const dx = mouse.x + cam.x - c.x, dy = mouse.y + cam.y - c.y, d = Math.hypot(dx, dy);
+    const dx = mouse.x / Z + cam.x - c.x, dy = mouse.y / Z + cam.y - c.y, d = Math.hypot(dx, dy);
     if (d > U * 0.3) { const cs = Math.cos(rot), sn = Math.sin(rot); lx = (dx * cs + dy * sn) / d; ly = (-dx * sn + dy * cs) / d; }
   }
   const blink = ((time + c.idx * 1.7) % 4.3) < 0.14;
@@ -925,7 +941,7 @@ function counterSlot(i) { const g = counterGeom(); return { x: g.x0 + g.fs * 0.9
 function drawFlyers() {           // yığılan ulduz dünyadan ekranın yuxarısındakı sayğaca uçur
   for (const f of flyers) {
     const e = easeOut(f.t), to = counterSlot(f.i);
-    const x = lerp(f.x - cam.x, to.x, e), y = lerp(f.y - cam.y, to.y, e) - Math.sin(e * Math.PI) * U * 0.5, r = lerp(U * 0.22, U * 0.115, e);
+    const x = lerp((f.x - cam.x) * Z, to.x, e), y = lerp((f.y - cam.y) * Z, to.y, e) - Math.sin(e * Math.PI) * U * 0.5, r = lerp(U * 0.22, U * 0.115, e);
     ctx.save(); ctx.translate(x, y); ctx.rotate(f.t * 7);
     starPath(ctx, 0, 0, r); ctx.fillStyle = '#ffd43b'; ctx.fill(); ctx.lineJoin = 'round'; ctx.lineWidth = r * 0.14; ctx.strokeStyle = '#e8a100'; ctx.stroke();
     ctx.restore();
@@ -934,25 +950,25 @@ function drawFlyers() {           // yığılan ulduz dünyadan ekranın yuxarı
 const chips = [];
 function drawChips() {            // ekrandan kənarda qalan maşınlar və ən yaxın ulduz üçün kənarda nişan: klikləyəndə kamera ora gedir
   chips.length = 0;
-  const m = U * 0.42, r = U * 0.25, bt = btnGeom(), mg = miniGeom(), top = U * 1.0;
+  const m = U * 0.42, r = U * 0.25, bt = btnGeom(), mg = miniGeom(), zb = zoomGeom(), top = U * 1.0;
   const sides = { L: [], R: [], T: [], B: [] };
   const add = (wx, wy, col, kind) => {
-    const sx = wx - cam.x, sy = wy - cam.y;
+    const sx = (wx - cam.x) * Z, sy = (wy - cam.y) * Z;
     if (sx > 0 && sx < W && sy > 0 && sy < H) return;
     const ox = sx < 0 ? -sx : sx > W ? sx - W : 0, oy = sy < 0 ? -sy : sy > H ? sy - H : 0;      // hansı kənardan daha çox çıxıb
     const side = ox >= oy ? (sx < 0 ? 'L' : 'R') : (sy < 0 ? 'T' : 'B');
     sides[side].push({ wx, wy, sx, sy, col, kind, r, p: side === 'L' || side === 'R' ? sy : sx });
   };
-  let best = null, bd = 1e9; const mx = cam.x + W / 2, my = cam.y + H / 2;
-  const away = cars.filter(c => c.visible && c.held == null && c.pop >= 1 && (c.x < cam.x - U * 0.4 || c.x > cam.x + W + U * 0.4 || c.y < cam.y - U * 0.4 || c.y > cam.y + H + U * 0.4));   // yarısı görünürsə nişan lazım deyil
+  let best = null, bd = 1e9; const mx = cam.x + vw() / 2, my = cam.y + vh() / 2;
+  const away = cars.filter(c => c.visible && c.held == null && c.pop >= 1 && (c.x < cam.x - U * 0.4 || c.x > cam.x + vw() + U * 0.4 || c.y < cam.y - U * 0.4 || c.y > cam.y + vh() + U * 0.4));   // yarısı görünürsə nişan lazım deyil
   away.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
   for (const c of away.slice(0, 3)) add(c.x, c.y, c.color, 'car');          // yalnız ən yaxın üç maşın, ekran dolmasın
   for (const st of stars) { if (st.got || st.t < 1) continue; const d = Math.hypot(st.x - mx, st.y - my); if (d < bd) { bd = d; best = st; } }
   if (best) add(best.x, best.y, '#ffd43b', 'star');
   // hər kənarda icazəli aralıq: düymənin, xəritənin və küncün üstünə düşməsin
   const range = {
-    L: [top, bt.y - bt.r - r * 1.8], R: [mg.y + mg.h + r * 1.8, H - m - r * 2.6],
-    T: [m, mg.x - r * 1.8], B: [bt.x + bt.r + r * 1.8, W - m],
+    L: [top, bt.y - bt.r - r * 1.8], R: [mg.y + mg.h + r * 1.8, zb[1].y - zb[1].r - r * 1.5],
+    T: [m, mg.x - r * 1.8], B: [bt.x + bt.r + r * 1.8, zb[0].x - zb[0].r - r * 1.8],
   };
   for (const side of ['L', 'R', 'T', 'B']) {
     const q = sides[side], n = q.length; if (!n) continue;
@@ -979,7 +995,9 @@ function drawChips() {            // ekrandan kənarda qalan maşınlar və ən 
   }
 }
 function miniGeom() { const w = Math.min(U * 2.5, W * 0.26), h = w * WH / WW; return { x: W - w - U * 0.2, y: U * 0.2, w, h, k: w / WW }; }
+const miniOn = () => Z > 0.5;       // uzaqdan baxanda şəhər onsuz da görünür: xəritə yolu örtməsin
 function drawMinimap() {          // kiçik xəritə: yol, ulduzlar, maşınlar və ekranın indi göstərdiyi yer
+  if (!miniOn()) return;
   const g = miniGeom();
   ctx.save();
   rr(ctx, g.x - 4, g.y - 4, g.w + 8, g.h + 8, U * 0.08); ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fill();
@@ -991,14 +1009,15 @@ function drawMinimap() {          // kiçik xəritə: yol, ulduzlar, maşınlar 
   ctx.strokeStyle = '#8f96a0'; ctx.lineWidth = T.rw * 1.5; ctx.lineJoin = 'round'; ctx.stroke(road.path);
   for (const st of stars) if (!st.got && st.t >= 1) { starPath(ctx, st.x, st.y, U * 0.6); ctx.fillStyle = '#f5b700'; ctx.fill(); }
   for (const c of cars) if (c.visible) { ctx.beginPath(); ctx.arc(c.x, c.y, U * 0.5, 0, TAU); ctx.fillStyle = c.color; ctx.fill(); ctx.lineWidth = U * 0.12; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.stroke(); }
-  ctx.lineWidth = U * 0.18; ctx.strokeStyle = '#ff7a00'; ctx.strokeRect(cam.x, cam.y, W, H);
+  ctx.lineWidth = U * 0.18; ctx.strokeStyle = '#ff7a00'; ctx.strokeRect(cam.x, cam.y, vw(), vh());
   ctx.restore();
 }
 function drawPopups() {
+  const far = Math.max(1, 0.6 / Z);          // uzaqdan baxanda rəqəmlər oxunaqlı qalsın
   for (const p of popups) {
-    const sc = easeBack(clamp(p.t / 0.25, 0, 1)) * (p.big ? 1.1 : 1), al = clamp((1.2 - p.t) / 0.35, 0, 1), fs = U * 0.85 * sc;
+    const sc = easeBack(clamp(p.t / 0.25, 0, 1)) * (p.big ? 1.1 : 1) * far, al = clamp((1.2 - p.t) / 0.35, 0, 1), fs = U * 0.85 * sc;
     if (fs < 1) continue;
-    const y = p.y - U * (0.35 + p.t * 0.55);
+    const y = p.y - U * (0.35 + p.t * 0.55) * far;
     ctx.save(); ctx.globalAlpha = al;
     ctx.font = `900 ${fs}px ${TITLE_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#ffffff'; ctx.strokeText(p.txt, p.x, y);
@@ -1008,6 +1027,23 @@ function drawPopups() {
 }
 
 function btnGeom() { const r = Math.max(28, U * 0.36); return { x: U * 0.2 + r, y: H - U * 0.2 - r, r }; }
+function zoomGeom() {              // sağ aşağı künc: "−" və "+"
+  const r = Math.max(26, U * 0.29), y = H - U * 0.2 - r, x = W - U * 0.2 - r;
+  return [{ x: x - r * 2.35, y, r, dir: -1 }, { x, y, r, dir: 1 }];
+}
+function hitZoom(p) { return zoomGeom().find(b => Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.15) || null; }
+function drawZoomButtons() {
+  for (const b of zoomGeom()) {
+    const press = [...pointers.values()].some(q => q.zoom === b.dir), can = Math.abs(clampZ(zoomGoal * (b.dir > 0 ? 1.02 : 0.98)) - zoomGoal) > 0.001;
+    const r = b.r * (press ? 0.9 : 1), k = r * 0.46;
+    ctx.save(); ctx.translate(b.x, b.y); ctx.globalAlpha = can ? 1 : 0.45;
+    ctx.beginPath(); ctx.arc(0, r * 0.1, r, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.12; ctx.strokeStyle = '#4dabf7'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-k, 0); ctx.lineTo(k, 0); if (b.dir > 0) { ctx.moveTo(0, -k); ctx.lineTo(0, k); }
+    ctx.lineWidth = r * 0.24; ctx.lineCap = 'round'; ctx.strokeStyle = '#1c7ed6'; ctx.stroke();
+    ctx.restore();
+  }
+}
 function hitBtn(p) { const b = btnGeom(); return Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.2; }
 function drawModeButton() {
   const b = btnGeom();
@@ -1107,9 +1143,10 @@ function render() {
     // ---- dünya: kameraya görə sürüşür ----
     ctx.save();
     if (tbl) {
-      ctx.translate(-cam.x, -cam.y);
-      ctx.drawImage(bgWorld, cam.x * BG_S, cam.y * BG_S, W * BG_S, H * BG_S, cam.x, cam.y, W, H);
-      if (trk) ctx.drawImage(trk, cam.x * BG_S, cam.y * BG_S, W * BG_S, H * BG_S, cam.x, cam.y, W, H);
+      const w = vw(), h = vh();
+      ctx.scale(Z, Z); ctx.translate(-cam.x, -cam.y);
+      ctx.drawImage(bgWorld, cam.x * BG_S, cam.y * BG_S, w * BG_S, h * BG_S, cam.x, cam.y, w, h);
+      if (trk) ctx.drawImage(trk, cam.x * BG_S, cam.y * BG_S, w * BG_S, h * BG_S, cam.x, cam.y, w, h);
       drawPond(); drawPitch(); drawRoadWorld(); drawMud(); drawPaints(); drawWashFloor(); for (const r of T.ramps) drawRamp(r); drawFuelPad();
       for (const G of T.goals) drawGoal(G);
       drawStars(); for (const b of cones) drawCone(b);
@@ -1141,7 +1178,7 @@ function render() {
     }
     ctx.restore();
     // ---- ekrana bağlı hissələr ----
-    if (tbl) { drawStarCounter(); drawFlyers(); drawChips(); drawMinimap(); }
+    if (tbl) { drawStarCounter(); drawFlyers(); drawChips(); drawMinimap(); drawZoomButtons(); }
     drawModeButton();
     drawHint();
   }
@@ -1164,7 +1201,7 @@ function firework(x, y, col) {
   snd.boom(); ringFx(x, y, U * 0.7, col, 0.5);
   for (let i = 0; i < 30; i++) { const a = i * TAU / 30 + rand(-0.1, 0.1), v = rand(2.5, 6.5) * U; spawn({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: U * 2.5, life: rand(0.7, 1.2), max: 1.2, size: U * rand(0.05, 0.09), color: i % 3 ? col : '#ffffff', shape: i % 4 ? 'dot' : 'star', rot: rand(0, TAU), vr: rand(-6, 6) }); }
 }
-function fireworks(n) { for (let i = 0; i < n; i++) fwQueue.push({ at: time + 0.15 + i * 0.32, x: cam.x + rand(0.15, 0.85) * W, y: cam.y + rand(0.15, 0.6) * H, col: FX_COLS[i % FX_COLS.length] }); }
+function fireworks(n) { for (let i = 0; i < n; i++) fwQueue.push({ at: time + 0.15 + i * 0.32, x: cam.x + rand(0.15, 0.85) * vw(), y: cam.y + rand(0.15, 0.6) * vh(), col: FX_COLS[i % FX_COLS.length] }); }
 function sparks(x, y, n = 5) {
   for (let i = 0; i < n; i++) { const a = rand(0, TAU), v = rand(1, 4) * U; spawn({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0, life: 0.35, max: 0.35, size: U * rand(0.03, 0.06), color: i % 2 ? '#fff3b0' : '#ffb703', shape: 'dot', rot: 0, vr: 0 }); }
 }
@@ -1173,7 +1210,7 @@ function starBurst(x, y, n = 9) {
 }
 function confetti() {
   const cols = CAR_DEFS.map(d => d.color).concat(['#ff7eb6', '#ffd43b']);
-  for (let i = 0; i < 110; i++) spawn({ x: cam.x + rand(0, W), y: cam.y + rand(-H * 0.4, -10), vx: rand(-0.8, 0.8) * U, vy: rand(1.5, 4.5) * U, g: U * 2.2, life: rand(2.2, 3.4), max: 3.4, size: U * rand(0.09, 0.16), color: cols[i % cols.length], shape: 'rect', rot: rand(0, TAU), vr: rand(-9, 9) });
+  for (let i = 0; i < 110; i++) spawn({ x: cam.x + rand(0, vw()), y: cam.y + rand(-vh() * 0.4, -10), vx: rand(-0.8, 0.8) * U, vy: rand(1.5, 4.5) * U, g: U * 2.2, life: rand(2.2, 3.4), max: 3.4, size: U * rand(0.09, 0.16), color: cols[i % cols.length], shape: 'rect', rot: rand(0, TAU), vr: rand(-9, 9) });
 }
 function bubbles(x, y) {
   for (let i = 0; i < 5; i++) { const a = rand(0, TAU), v = rand(0.3, 1.4) * U; spawn({ x: x + rand(-0.3, 0.3) * U, y: y + rand(-0.25, 0.25) * U, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0, life: 0.6, max: 0.6, size: U * rand(0.05, 0.1), color: i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(165,216,255,0.95)', shape: 'dot', rot: 0, vr: 0 }); }
@@ -1242,7 +1279,7 @@ function physics(dt) {
     if (c.held != null) {
       const p = pointers.get(c.held);
       if (!p) c.held = null;
-      else { c.vx = (p.x + cam.x + c.hx - c.x) * k; c.vy = (p.y + cam.y + c.hy - c.y) * k; }   // p ekrandakı yerdir, kamera əlavə olunur
+      else { c.vx = (p.x / Z + cam.x + c.hx - c.x) * k; c.vy = (p.y / Z + cam.y + c.hy - c.y) * k; }   // p ekrandakı yerdir, kamera əlavə olunur
     }
     if (c.held == null) { c.vx *= fr; c.vy *= fr; }
     let sp = Math.hypot(c.vx, c.vy);
@@ -1341,7 +1378,7 @@ function setupTable() {
   if (trkG) trkG.clearRect(0, 0, TW, TH);
   flyers.length = 0; fwQueue.length = 0;
   const q = roadAt(T.gate.s - U * 3.2);          // kamera start xəttindəki maşınlara baxır
-  cam.x = q.x - W / 2; cam.y = q.y - H / 2; cam.focus = null; cam.goto = null; clampCam();
+  cam.x = q.x - vw() / 2; cam.y = q.y - vh() / 2; cam.focus = null; cam.goto = null; clampCam();
   if (!balloons.length) for (let i = 0; i < 9; i++) balloons.push({ x: 0, y: 0, col: FX_COLS[i % FX_COLS.length], ph: i * 1.7, pop: 0, dead: true, wait: 0 });
   balloons.forEach((b, i) => { b.dead = true; b.wait = 0.6 + i * 0.25; });
   spawnStars();
@@ -1360,7 +1397,7 @@ function placeBalloon(b) {
     const x = rand(U * 0.6, WW - U * 0.6), y = rand(U * 0.9, WH - U * 0.6);
     if (balloonOk(x, y)) {
       b.x = x; b.y = y; b.dead = false; b.pop = 0; b.col = FX_COLS[Math.floor(rand(0, FX_COLS.length))];
-      if (x > cam.x && x < cam.x + W && y > cam.y && y < cam.y + H) snd.pop();    // yalnız ekranda görünəndə səs
+      if (x > cam.x && x < cam.x + vw() && y > cam.y && y < cam.y + vh()) snd.pop();    // yalnız ekranda görünəndə səs
       return;
     }
   }
@@ -1412,7 +1449,13 @@ function shakeTree(t) {
 }
 function updateCam(dt) {          // kamera: maşını ekranın kənarına sürəndə dünya sürüşür
   if (mode !== 'table') return;
-  let vx = 0, vy = 0, dragging = false, panning = false;
+  for (const rec of pointers.values()) if (rec.zoom && performance.now() - rec.t0 > 350) { zoomGoal = clampZ(zoomGoal * Math.exp(rec.zoom * 1.5 * dt)); rec.zoomed = true; }   // düymə basılı qalanda böyütmə davam edir
+  if (!pinch && Math.abs(zoomGoal - Z) > 0.0005) {            // düymədən sonra hamar böyüyür; oynanan maşın gözdən itmir
+    const f = cam.focus, fx = f ? (f.x - cam.x) * Z : -1, fy = f ? (f.y - cam.y) * Z : -1, on = f && fx > 0 && fx < W && fy > 0 && fy < H;
+    const z = Z + (zoomGoal - Z) * Math.min(1, dt * 10);
+    zoomAt(Math.abs(zoomGoal - z) < 0.002 ? zoomGoal : z, on ? fx : W / 2, on ? fy : H / 2);
+  }
+  let vx = 0, vy = 0, dragging = false, panning = !!pinch;
   const m = Math.min(W, H) * 0.22;
   for (const rec of pointers.values()) {
     if (rec.pan) panning = true;
@@ -1421,14 +1464,14 @@ function updateCam(dt) {          // kamera: maşını ekranın kənarına sür�
     if (rec.x < m) vx -= (m - rec.x) / m; else if (rec.x > W - m) vx += (rec.x - (W - m)) / m;
     if (rec.y < m) vy -= (m - rec.y) / m; else if (rec.y > H - m) vy += (rec.y - (H - m)) / m;
   }
-  if (dragging) { cam.x += clamp(vx, -1.2, 1.2) * U * 6.5 * dt; cam.y += clamp(vy, -1.2, 1.2) * U * 6.5 * dt; }
+  if (dragging) { cam.x += clamp(vx, -1.2, 1.2) * U * 6.5 * dt / Z; cam.y += clamp(vy, -1.2, 1.2) * U * 6.5 * dt / Z; }
   else if (cam.goto) {            // nişana və ya xəritəyə klik: kamera oraya süzülür
-    const gx = clamp(cam.goto.x, 0, Math.max(0, WW - W)), gy = clamp(cam.goto.y, 0, Math.max(0, WH - H));
+    const gx = clamp(cam.goto.x - vw() / 2, 0, Math.max(0, WW - vw())), gy = clamp(cam.goto.y - vh() / 2, 0, Math.max(0, WH - vh()));
     cam.x += (gx - cam.x) * Math.min(1, dt * 6); cam.y += (gy - cam.y) * Math.min(1, dt * 6);
     if (Math.hypot(gx - cam.x, gy - cam.y) < 2) cam.goto = null;
   } else if (!panning && cam.focus && cam.focus.visible && cam.focus.held == null && Math.hypot(cam.focus.vx, cam.focus.vy) > U * 1.5) {
     const c = cam.focus;          // buraxılan maşın hələ gedir: kamera onun dalınca gedir
-    cam.x += (c.x - W / 2 - cam.x) * Math.min(1, dt * 2.5); cam.y += (c.y - H / 2 - cam.y) * Math.min(1, dt * 2.5);
+    cam.x += (c.x - vw() / 2 - cam.x) * Math.min(1, dt * 2.5); cam.y += (c.y - vh() / 2 - cam.y) * Math.min(1, dt * 2.5);
   }
   clampCam();
 }
@@ -1439,7 +1482,7 @@ function updateTable(dt) {
   light.t += dt;
   if (light.t >= (light.phase === 'green' ? 7 : light.phase === 'yellow' ? 1.3 : 3.6)) {
     light.t = 0; light.phase = light.phase === 'green' ? 'yellow' : light.phase === 'yellow' ? 'red' : 'green';
-    const seen = Math.hypot(T.gate.x - cam.x - W / 2, T.gate.y - cam.y - H / 2) < Math.max(W, H);     // yalnız yaxında olanda səs
+    const seen = Math.hypot(T.gate.x - cam.x - vw() / 2, T.gate.y - cam.y - vh() / 2) < Math.max(W, H);     // yalnız yaxında olanda səs
     if (seen) { if (light.phase === 'red') snd.boop(); else if (light.phase === 'green') snd.goTone(); }
   }
   light.ang += clamp((light.phase === 'red' ? 1 : 0) - light.ang, -dt / 0.35, dt / 0.35);
@@ -1734,7 +1777,7 @@ function update(dt) {
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i];
     p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt; p.life -= dt;
-    if (p.life <= 0 || p.y > cam.y + H + U * 2) parts.splice(i, 1);
+    if (p.life <= 0 || p.y > cam.y + vh() + U * 2) parts.splice(i, 1);
   }
 }
 
@@ -1742,7 +1785,7 @@ function update(dt) {
 //  BARMAQ / SİÇAN
 // ====================================================================
 function pickCar(p, touch) {
-  const reach = U * CAR_R * (touch ? 1.7 : 1.35);
+  const reach = U * CAR_R * (touch ? 1.7 : 1.35) / clamp(Z, 0.45, 1.3);     // uzaqdan baxanda kiçik maşını tutmaq asan qalsın
   let best = null, bd = reach;
   for (const c of cars) {
     if (!c.visible || c.pop < 0.6 || c.anim) continue;
@@ -1762,27 +1805,59 @@ function honk(c) {
 
 function trackMouse(e, p) {
   if (e.pointerType !== 'mouse') { mouse.on = false; return; }
-  if (mouse.on && mode !== 'start' && Math.hypot(p.x - mouse.tx, p.y - mouse.ty) > U * 0.3) { mouse.tx = p.x; mouse.ty = p.y; twinkle(p.x + cam.x, p.y + cam.y + U * 0.15); }   // əlin arxasınca parıltı
+  if (mouse.on && mode !== 'start' && Math.hypot(p.x - mouse.tx, p.y - mouse.ty) > U * 0.3) { mouse.tx = p.x; mouse.ty = p.y; const q = toScene(p); twinkle(q.x, q.y + U * 0.15); }   // əlin arxasınca parıltı
   mouse.x = p.x; mouse.y = p.y; mouse.on = true;
+}
+function dropRec(rec) {            // barmağı oyundan ayır: tutduğu maşın yerində qalır
+  const c = rec.car;
+  if (c && c.held != null && pointers.get(c.held) === rec) { c.held = null; c.vx = 0; c.vy = 0; }
+  rec.car = null; rec.dropped = true; rec.pan = false;
+}
+// İki barmaqla böyütmə. İkinci barmaq boş yerə düşəndə, ya da iki barmaq demək olar eyni anda toxunanda başlayır.
+// İki ayrı maşın tutulubsa və ya biri artıq sürülürsə, böyütmə yox, sürmək davam edir.
+function tryPinch(rec) {
+  if (mode !== 'table' || pinch || !rec.touch || !(rec.pan || rec.car)) return;
+  for (const o of pointers.values()) {
+    if (o === rec || !o.touch || !(o.pan || o.car)) continue;
+    const both = rec.car && o.car && rec.car !== o.car, cars2 = rec.car || o.car;
+    if (both || (cars2 && (rec.t0 - o.t0 > 400 || (o.car && o.moved)))) continue;
+    dropRec(o); dropRec(rec);
+    const m = toScene({ x: (o.x + rec.x) / 2, y: (o.y + rec.y) / 2 });
+    pinch = { a: o, b: rec, d: Math.max(30, Math.hypot(o.x - rec.x, o.y - rec.y)), z: Z, x: m.x, y: m.y };
+    cam.goto = null; cam.focus = null; return;
+  }
+}
+function movePinch() {
+  const { a, b } = pinch;
+  Z = zoomGoal = clampZ(pinch.z * Math.max(30, Math.hypot(a.x - b.x, a.y - b.y)) / pinch.d);
+  cam.x = pinch.x - (a.x + b.x) / 2 / Z; cam.y = pinch.y - (a.y + b.y) / 2 / Z; clampCam();
+}
+function endPinch(rec) {           // bir barmaq qalxdı: qalan barmaq masanı sürüşdürməyə davam edir
+  const o = pinch.a === rec ? pinch.b : pinch.a;
+  pinch = null; keepZoom();
+  o.pan = true; o.lx = o.x; o.ly = o.y;
 }
 function onDown(e) {
   e.preventDefault(); audioInit();
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* vacib deyil */ }
   const p = toWorld(e.clientX, e.clientY);
+  if (e.pointerType === 'touch' && e.isPrimary) for (const [id, q] of pointers) if (q.touch && id !== e.pointerId) { dropRec(q); pointers.delete(id); pinch = null; }   // itmiş barmaq qalmasın
   trackMouse(e, p); if (e.pointerType === 'mouse') mouse.down = true;
   idleT = 0; hint = null;
-  const rec = { x: p.x, y: p.y, sx: p.x, sy: p.y, t0: performance.now(), moved: false, car: null, btn: false, start: false, dropped: false };
+  const rec = { x: p.x, y: p.y, sx: p.x, sy: p.y, t0: performance.now(), moved: false, car: null, btn: false, start: false, dropped: false, touch: e.pointerType === 'touch', pan: false, zoom: 0, zoomed: false };
   pointers.set(e.pointerId, rec);
   if (trans) { rec.dropped = true; return; }
   if (mode === 'start') { rec.start = true; return; }
   if (hitBtn(p)) { rec.btn = true; btnDown = true; return; }
+  const zb = mode === 'table' && hitZoom(p);
+  if (zb) { rec.zoom = zb.dir; snd.click(); return; }
   if (mode === 'table') {         // kiçik xəritəyə və ya kənardakı nişana klik: kamera oraya gedir
     const mg = miniGeom();
-    if (p.x > mg.x && p.x < mg.x + mg.w && p.y > mg.y && p.y < mg.y + mg.h) { cam.goto = { x: (p.x - mg.x) / mg.k - W / 2, y: (p.y - mg.y) / mg.k - H / 2 }; cam.focus = null; rec.dropped = true; snd.click(); return; }
+    if (miniOn() && p.x > mg.x && p.x < mg.x + mg.w && p.y > mg.y && p.y < mg.y + mg.h) { cam.goto = { x: (p.x - mg.x) / mg.k, y: (p.y - mg.y) / mg.k }; cam.focus = null; rec.dropped = true; snd.click(); return; }
     const ch = chips.find(q => Math.hypot(p.x - q.x, p.y - q.y) < q.r * 1.4);
-    if (ch) { cam.goto = { x: ch.wx - W / 2, y: ch.wy - H / 2 }; cam.focus = null; rec.dropped = true; snd.click(); return; }
+    if (ch) { cam.goto = { x: ch.wx, y: ch.wy }; cam.focus = null; rec.dropped = true; snd.click(); return; }
   }
-  const wp = { x: p.x + cam.x, y: p.y + cam.y };      // ekrandakı nöqtənin dünyadakı yeri
+  const wp = toScene(p);
   const c = pickCar(wp, e.pointerType === 'touch');
   if (c) {
     rec.car = c;
@@ -1791,6 +1866,7 @@ function onDown(e) {
     ring(wp.x, wp.y);
     if (mode === 'table') { rec.pan = true; rec.lx = p.x; rec.ly = p.y; cam.goto = null; cam.focus = null; }    // boş yerdən tutub masanı sürüşdürmək
   }
+  tryPinch(rec);
 }
 function onMove(e) {
   const p = toWorld(e.clientX, e.clientY);
@@ -1799,13 +1875,16 @@ function onMove(e) {
   e.preventDefault();
   rec.x = p.x; rec.y = p.y;
   if (!rec.moved && Math.hypot(p.x - rec.sx, p.y - rec.sy) > Math.max(10, U * 0.12)) rec.moved = true;
-  if (rec.pan) { cam.x -= p.x - rec.lx; cam.y -= p.y - rec.ly; rec.lx = p.x; rec.ly = p.y; clampCam(); }
+  if (pinch && (rec === pinch.a || rec === pinch.b)) { movePinch(); return; }
+  if (rec.pan) { cam.x -= (p.x - rec.lx) / Z; cam.y -= (p.y - rec.ly) / Z; rec.lx = p.x; rec.ly = p.y; clampCam(); }
 }
 function onUp(e, cancelled) {
   if (e.pointerType === 'mouse') mouse.down = false;
   const rec = pointers.get(e.pointerId); if (!rec) return;
   pointers.delete(e.pointerId);
   audioInit();
+  if (pinch && (rec === pinch.a || rec === pinch.b)) { endPinch(rec); return; }
+  if (rec.zoom) { if (rec.zoomed) keepZoom(); else if (!cancelled && mode === 'table') zoomStep(rec.zoom); return; }
   const p = toWorld(e.clientX, e.clientY);
   if (rec.btn) {
     btnDown = false;
@@ -1840,8 +1919,10 @@ cv.addEventListener('pointercancel', e => onUp(e, true));
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mouse.on = false; });
 cv.addEventListener('wheel', e => {            // siçanın təkəri də masanı sürüşdürür
   e.preventDefault();
-  if (mode !== 'table' || ROT) return;
-  cam.x += e.deltaX + (e.shiftKey ? e.deltaY : 0); cam.y += e.shiftKey ? 0 : e.deltaY; cam.goto = null; cam.focus = null; clampCam();
+  if (mode !== 'table') return;
+  if (e.ctrlKey) { const p = toWorld(e.clientX, e.clientY); zoomAt(Z * Math.exp(-clamp(e.deltaY, -60, 60) * 0.01), p.x, p.y); zoomGoal = Z; keepZoom(); return; }   // Ctrl + təkər və ya noutbukun toxunma lövhəsi
+  if (ROT) return;
+  cam.x += (e.deltaX + (e.shiftKey ? e.deltaY : 0)) / Z; cam.y += (e.shiftKey ? 0 : e.deltaY) / Z; cam.goto = null; cam.focus = null; clampCam();
 }, { passive: false });
 for (const ev of ['contextmenu', 'gesturestart', 'dblclick', 'selectstart']) document.addEventListener(ev, e => e.preventDefault());
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
@@ -1863,7 +1944,7 @@ resize();
 requestAnimationFrame(frame);
 
 // Yoxlama üçün (oyuna təsir etmir)
-window.__ms = { cars, ball, cones, props, T, popups, pointers, light, mouse, cam, road, chips, roadAt, miniGeom, get world() { return { WW, WH }; }, balloons, flyers, fwQueue, parts, get shake() { return shake; }, get trk() { return trk; }, get eng() { return !!eng; }, get fuelT() { return fuelT; }, get stars() { return stars; }, get starGot() { return starGot; }, get starN() { return starN; }, get goals() { return goals; }, get voice() { return azVoice ? azVoice.name : null; }, get mode() { return mode; }, get garages() { return garages; }, get round() { return round; }, get level() { return level; }, get dims() { return { W, H, U, ROT }; }, go,
+window.__ms = { get Z() { return Z; }, get zoomGoal() { return zoomGoal; }, get pinch() { return !!pinch; }, zoomGeom, clampZ, cars, ball, cones, props, T, popups, pointers, light, mouse, cam, road, chips, roadAt, miniGeom, get world() { return { WW, WH }; }, balloons, flyers, fwQueue, parts, get shake() { return shake; }, get trk() { return trk; }, get eng() { return !!eng; }, get fuelT() { return fuelT; }, get stars() { return stars; }, get starGot() { return starGot; }, get starN() { return starN; }, get goals() { return goals; }, get voice() { return azVoice ? azVoice.name : null; }, get mode() { return mode; }, get garages() { return garages; }, get round() { return round; }, get level() { return level; }, get dims() { return { W, H, U, ROT }; }, go,
   step(n = 60, dt = 1 / 60) { for (let i = 0; i < n; i++) { time += dt; update(dt); } render(); } };
 })();
 </script>
