@@ -1811,16 +1811,19 @@ function trackMouse(e, p) {
 function dropRec(rec) {            // barmağı oyundan ayır: tutduğu maşın yerində qalır
   const c = rec.car;
   if (c && c.held != null && pointers.get(c.held) === rec) { c.held = null; c.vx = 0; c.vy = 0; }
-  rec.car = null; rec.dropped = true; rec.pan = false;
+  if (rec.btn) btnDown = false;
+  rec.car = null; rec.dropped = true; rec.pan = false; rec.btn = false; rec.zoom = 0; rec.ui = false;
 }
-// İki barmaqla böyütmə. İkinci barmaq boş yerə düşəndə, ya da iki barmaq demək olar eyni anda toxunanda başlayır.
-// İki ayrı maşın tutulubsa və ya biri artıq sürülürsə, böyütmə yox, sürmək davam edir.
+// İki barmaqla böyütmə. Hər iki barmaq boş yerdədirsə həmişə, maşın, nişan və ya düymə üstündədirsə yalnız demək olar eyni anda toxunanda başlayır.
+// İki ayrı maşın iki əllə tutulubsa və ya maşın artıq sürülürsə, böyütmə yox, sürmək davam edir.
 function tryPinch(rec) {
-  if (mode !== 'table' || pinch || !rec.touch || !(rec.pan || rec.car)) return;
+  if (mode !== 'table' || pinch || !rec.touch) return;
+  const live = q => q.pan || q.car || q.ui || q.btn || q.zoom;
+  if (!live(rec)) return;
   for (const o of pointers.values()) {
-    if (o === rec || !o.touch || !(o.pan || o.car)) continue;
-    const both = rec.car && o.car && rec.car !== o.car, cars2 = rec.car || o.car;
-    if (both || (cars2 && (rec.t0 - o.t0 > 400 || (o.car && o.moved)))) continue;
+    if (o === rec || !o.touch || !live(o)) continue;
+    const gap = rec.t0 - o.t0, twoCars = rec.car && o.car && rec.car !== o.car;
+    if (!(rec.pan && o.pan) && (gap > (twoCars ? 120 : 400) || (!o.pan && o.moved))) continue;
     dropRec(o); dropRec(rec);
     const m = toScene({ x: (o.x + rec.x) / 2, y: (o.y + rec.y) / 2 });
     pinch = { a: o, b: rec, d: Math.max(30, Math.hypot(o.x - rec.x, o.y - rec.y)), z: Z, x: m.x, y: m.y };
@@ -1844,18 +1847,18 @@ function onDown(e) {
   if (e.pointerType === 'touch' && e.isPrimary) for (const [id, q] of pointers) if (q.touch && id !== e.pointerId) { dropRec(q); pointers.delete(id); pinch = null; }   // itmiş barmaq qalmasın
   trackMouse(e, p); if (e.pointerType === 'mouse') mouse.down = true;
   idleT = 0; hint = null;
-  const rec = { x: p.x, y: p.y, sx: p.x, sy: p.y, t0: performance.now(), moved: false, car: null, btn: false, start: false, dropped: false, touch: e.pointerType === 'touch', pan: false, zoom: 0, zoomed: false };
+  const rec = { x: p.x, y: p.y, sx: p.x, sy: p.y, t0: performance.now(), moved: false, car: null, btn: false, start: false, dropped: false, touch: e.pointerType === 'touch', pan: false, zoom: 0, zoomed: false, ui: false };
   pointers.set(e.pointerId, rec);
   if (trans) { rec.dropped = true; return; }
   if (mode === 'start') { rec.start = true; return; }
-  if (hitBtn(p)) { rec.btn = true; btnDown = true; return; }
+  if (hitBtn(p)) { rec.btn = true; btnDown = true; tryPinch(rec); return; }
   const zb = mode === 'table' && hitZoom(p);
-  if (zb) { rec.zoom = zb.dir; snd.click(); return; }
+  if (zb) { rec.zoom = zb.dir; snd.click(); tryPinch(rec); return; }
   if (mode === 'table') {         // kiçik xəritəyə və ya kənardakı nişana klik: kamera oraya gedir
     const mg = miniGeom();
-    if (miniOn() && p.x > mg.x && p.x < mg.x + mg.w && p.y > mg.y && p.y < mg.y + mg.h) { cam.goto = { x: (p.x - mg.x) / mg.k, y: (p.y - mg.y) / mg.k }; cam.focus = null; rec.dropped = true; snd.click(); return; }
+    if (miniOn() && p.x > mg.x && p.x < mg.x + mg.w && p.y > mg.y && p.y < mg.y + mg.h) { cam.goto = { x: (p.x - mg.x) / mg.k, y: (p.y - mg.y) / mg.k }; cam.focus = null; rec.dropped = true; rec.ui = true; snd.click(); tryPinch(rec); return; }
     const ch = chips.find(q => Math.hypot(p.x - q.x, p.y - q.y) < q.r * 1.4);
-    if (ch) { cam.goto = { x: ch.wx, y: ch.wy }; cam.focus = null; rec.dropped = true; snd.click(); return; }
+    if (ch) { cam.goto = { x: ch.wx, y: ch.wy }; cam.focus = null; rec.dropped = true; rec.ui = true; snd.click(); tryPinch(rec); return; }
   }
   const wp = toScene(p);
   const c = pickCar(wp, e.pointerType === 'touch');

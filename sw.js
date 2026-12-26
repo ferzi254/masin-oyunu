@@ -1,5 +1,5 @@
 // Oyun internetsiz də açılsın: əvvəl şəbəkədən təzə versiya, alınmasa yaddaşdan.
-const AD = 'masin-24ff972315';
+const AD = 'masin-340e5ce811';
 const FAYLLAR = ['./', 'index.html', 'manifest.webmanifest', 'ikon-180.png', 'ikon-192.png', 'ikon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(AD).then(c => c.addAll(FAYLLAR.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('masin-') && x !== AD).map(x => caches.delete(x)))).then(() => self.clients.claim())));
