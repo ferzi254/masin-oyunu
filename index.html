@@ -19,7 +19,7 @@
   #yol b { display: block; font-size: 20px; margin-bottom: 8px; } #yol ol { margin: 0 0 14px; padding-left: 22px; }
   #yol button { width: 100%; border: 0; border-radius: 12px; padding: 13px; background: #34c759; color: #fff; font: 800 17px system-ui, sans-serif; }
 </style>
-<meta name="description" content="Balaca uşaqlar üçün maşın oyunu: altı oyuncaq maşını barmaqla və ya siçanla uzun yolda sürmək, ulduz saymaq, qol vurmaq, palçıq və maşın yuma, svetofor, tunel. İkinci oyunda maşınlar öz rəngindəki qaraja salınır. Rəngli, yuxarıdan baxış, tam ekran. Toy car town game for toddlers: drive, count stars, sort cars into colour garages.">
+<meta name="description" content="Balaca uşaqlar üçün maşın oyunu: altı oyuncaq maşını barmaqla və ya siçanla uzun yolda sürmək, ulduz saymaq, qol vurmaq, palçıq və maşın yuma, svetofor, tunel. Şəkilli missiyalar: yanacaq, maşın yuma, sərnişin aparmaq, şar saymaq, qol, ördəkləri gözləmək. İkinci oyunda maşınlar öz rəngindəki qaraja salınır. Rəngli, yuxarıdan baxış, tam ekran. Toy car town game for toddlers: drive, count stars, sort cars into colour garages.">
 <style>
   html, body {
     margin: 0; height: 100%; overflow: hidden; background: #efe6d3;
@@ -31,10 +31,27 @@
     position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none;
     cursor: none;   /* sistem oxu əvəzinə oyun özü böyük əl çəkir */
   }
+  /* Valideynin səsyazma pəncərəsi */
+  #sesAc { position: fixed; right: 12px; top: 12px; z-index: 5; border: 3px solid #fff; border-radius: 999px; padding: 9px 16px; color: #fff; font: 800 15px system-ui, "Segoe UI", Roboto, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,.3); touch-action: none; background: linear-gradient(90deg, #4a2fb0 var(--dol, 0%), #7048e8 var(--dol, 0%)); }
+  #ses { position: fixed; inset: 0; z-index: 7; display: none; background: rgba(0,0,0,.55); padding: 12px; box-sizing: border-box; font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; color: #222; }
+  #ses > div { max-width: 560px; max-height: 100%; margin: 0 auto; box-sizing: border-box; display: flex; flex-direction: column; background: #fff; border-radius: 18px; padding: 14px 18px; }
+  #ses h2 { font-size: 20px; margin: 0 0 4px; } #ses p { margin: 0 0 10px; color: #555; font-size: 14px; }
+  #ses li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #e9ecef; } #ses ul { list-style: none; margin: 0 0 10px; padding: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; touch-action: pan-y; }
+  #ses li span { flex: 1; min-width: 0; } #ses li small { display: block; color: #777; font-size: 12px; }
+  #ses li button { flex: none; width: 48px; height: 48px; border: 0; border-radius: 50%; font-size: 19px; line-height: 1; background: #e9ecef; color: #222; }
+  #ses li button.yaz { background: #e03131; color: #fff; } #ses li button.yaz.on { background: #2b2f36; } #ses li button[hidden] { display: none; }
+  #ses .bagla { flex: none; width: 100%; border: 0; border-radius: 12px; padding: 13px; background: #34c759; color: #fff; font: 800 17px system-ui, sans-serif; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<button id="sesAc" type="button">🎤 Valideyn səsi</button>
+<div id="ses" role="dialog" aria-modal="true" aria-label="Valideynin səsi"><div>
+  <h2>Öz səsinizi yazın</h2>
+  <p id="sesQeyd">Qırmızı düyməyə basın, cümləni mehriban səslə deyin, sonra yenə basın. Səslər yalnız bu cihazda qalır, internetə göndərilmir.</p>
+  <ul></ul>
+  <button class="bagla" type="button">Hazırdır</button>
+</div></div>
 <script>
 (() => {
 'use strict';
@@ -53,6 +70,11 @@ const CAR_DEFS = [
   { key: 'blue',   type: 'classic', color: '#42a5f5', dark: '#1b6fb5', light: '#a5d8ff' },
   { key: 'white',  type: 'sport',   color: '#fafafa', dark: '#8d95a1', light: '#ffffff' },
   { key: 'navy',   type: 'coupe',   color: '#27367f', dark: '#111a45', light: '#5468c9' },
+  // Missiyalarda yığılan yapışqan şəkillərlə açılan maşınlar (need: neçə şəkil lazımdır). Rəngli qarajlarda iştirak etmirlər.
+  { key: 'fire',   type: 'fire',    color: '#d62828', dark: '#8d1414', light: '#ff8a80', need: 3,  horn: 'fire' },
+  { key: 'police', type: 'police',  color: '#2b6be0', dark: '#143a86', light: '#9ec1ff', need: 6,  horn: 'police' },
+  { key: 'ambul',  type: 'van',     color: '#ffffff', dark: '#8d95a1', light: '#ffffff', need: 9,  horn: 'ambul' },
+  { key: 'digger', type: 'digger',  color: '#fab005', dark: '#a97000', light: '#ffe08a', need: 12, horn: 'digger' },
 ];
 
 // ---------- kiçik köməkçilər ----------
@@ -97,7 +119,9 @@ function resize() {
       for (const b of props) { b.x *= k; b.y *= k; }
       for (const b of balloons) { b.x *= k; b.y *= k; }
       cam.x *= k; cam.y *= k;
+      if (mis) { if (mis.pax) { mis.pax.x *= k; mis.pax.y *= k; } mis.walk *= k; }
     }
+    if (mis && mis.house) mis.house = T.houses[mis.hi];
     for (const st of stars) { const q = roadAt(st.f * road.total); st.x = q.x; st.y = q.y; }
   }
   clampCam();
@@ -121,7 +145,7 @@ const cars = CAR_DEFS.map((d, i) => ({
   held: null, hx: 0, hy: 0, parked: false, g: null, anim: null,
   visible: true, pop: 1, popDelay: 0, bounce: 0, lights: 0,
   wrong: 0, zone: null, dwell: 0, lastVroom: -9, dirt: 0, shine: 0, jump: 0, lastJump: -9, inTunnel: false,
-  ink: 0, inkCol: '#6b4423', dirtCol: '#6b4423', px: 0, py: 0, trail: [], inPond: false, dropT: 0, gs: 0, gOk: false,
+  ink: 0, inkCol: '#6b4423', dirtCol: '#6b4423', px: 0, py: 0, trail: [], inPond: false, dropT: 0, gs: 0, gOk: false, flash: 0, pax: null,
 }));
 // Masadakı tərpənən əşyalar: top və üç konus. r — U ilə ölçü, im — yüngüllük, fr — sürtünmə.
 const ball = { kind: 'ball', x: 0, y: 0, vx: 0, vy: 0, rot: 0, visible: false, r: 0.17, im: 4, fr: 0.75, rest: 0.75, scoredT: -1, awayT: 0 };
@@ -197,7 +221,7 @@ function fromLocal(o, lx, ly) { const c = Math.cos(o.ang), sn = Math.sin(o.ang);
 // Masa şəhərciyi: uzun yol və onun ətrafındakı yerlər.
 const T = {
   rw: 1, gate: { x: 0, y: 0, ang: 0, s: 0 }, light: { x: 0, y: 0 }, wash: { x: 0, y: 0, ang: 0, s: 0, hw: 1 }, tunnel: { x: 0, y: 0, ang: 0, s: 0, len: 1, w: 1 },
-  mud: { x: 0, y: 0, r: 1, s: 0 }, ramps: [], pitch: { x: 0, y: 0, w: 1, h: 1, cx: 0, cy: 0 }, goals: [], fuel: { x: 0, y: 0, w: 1, h: 1 }, paints: [], trees: [], houses: [], pond: { x: 0, y: 0, rx: 1, ry: 1 },
+  mud: { x: 0, y: 0, r: 1, s: 0 }, cross: { x: 0, y: 0, ang: 0, s: 0 }, ramps: [], pitch: { x: 0, y: 0, w: 1, h: 1, cx: 0, cy: 0 }, goals: [], fuel: { x: 0, y: 0, w: 1, h: 1 }, paints: [], trees: [], houses: [], pond: { x: 0, y: 0, rx: 1, ry: 1 },
   ballHome: { x: 0, y: 0 }, coneHome: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
 };
 function layoutTable() {
@@ -210,6 +234,7 @@ function layoutTable() {
   const w = way(3); T.wash = { x: w.x, y: w.y, ang: w.ang, s: w.s, hw: U * 0.42 };       // maşın yuma
   const tn = way(6); T.tunnel = { x: tn.x, y: tn.y, ang: tn.ang, s: tn.s, len: U * 1.3, w: T.rw + U * 0.2 };   // tunel
   const m = way(8); T.mud = { x: m.x, y: m.y, r: U * 0.4, s: m.s };                      // palçıq
+  const cr = way(9); T.cross = { x: cr.x, y: cr.y, ang: cr.ang, s: cr.s };                 // ördək keçidi (zebra)
   T.ramps = [way(4, U * 1.2), way(10)].map(q => ({ x: q.x, y: q.y, ang: q.ang }));       // iki rampa
   // futbol meydançası: iki qapı
   const pc = wu(14.3, 7.3), pw = U * 8, ph = U * 4.4, gd = U * 0.55, gw = U * 1.8;
@@ -235,7 +260,18 @@ let starN = clamp(store.get('ms.stars.n', 3) | 0, 3, 10);     // yolda neçə ul
 let stars = [], starGot = 0, starsDoneT = -1, goals = 0, coneT = 0, conesCheered = false, lastHiss = -9;
 const popups = [];                                             // böyük rəqəmlər və "QOL!"
 const light = { phase: 'green', t: 0, ang: 0 };                // svetofor; ang: şlaqbaum 0 = açıq, 1 = bağlı
-let fuelT = 0, lastGlug = -9;
+let fuelT = 0, fuelCar = null, lastGlug = -9;
+// Missiyalar
+const EMOJI = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+const MIS_ORDER = ['wash', 'pop', 'fuel', 'taxi', 'goal', 'ducks'];
+const MIS_COLS = [['#ff6b6b', 'qırmızı'], ['#4dabf7', 'mavi'], ['#ffd43b', 'sarı'], ['#51cf66', 'yaşıl']];
+const PAX = [['\u{1F43B}', 'Ayı'], ['\u{1F431}', 'Pişik'], ['\u{1F430}', 'Dovşan'], ['\u{1F43C}', 'Panda']];
+const STICK = ['\u{1F981}', '\u{1F418}', '\u{1F680}', '\u{1F42C}', '\u{1F98B}', '\u{1F308}', '\u{1F353}', '\u{1F422}', '\u{1F682}', '\u{1F435}', '\u{1F33B}', '\u{2708}\u{FE0F}',
+  '\u{1F427}', '\u{1F349}', '\u{1F40A}', '\u{1F681}', '\u{1F42F}', '\u{26F5}', '\u{1F419}', '\u{1F344}', '\u{1F69C}', '\u{1F984}', '\u{1F3C6}', '\u{1F451}'];
+let mis = null, misWait = 5, lastMis = '', reward = null, album = null, albB = 0;
+let stickN = Math.max(0, store.get('ms.stick.n', 0) | 0);      // neçə yapışqan şəkil yığılıb
+let misLv = Object.assign({}, store.get('ms.mis.lv', {}));     // hər missiya neçə dəfə bitirilib
+const own = c => !c.need || stickN >= c.need;                  // maşın artıq qazanılıb
 const mouse = { x: 0, y: 0, tx: 0, ty: 0, on: false, down: false };   // siçan: ekranda böyük əl kimi çəkilir
 const START_DEG = [40, 115, 140, 220, 245, 290];               // maşınların yoldakı ilk yerləri
 // Canlandırma: təkər izləri, şarlar, atəşfəşanlıq, uçan ulduzlar, ekranın silkələnməsi.
@@ -244,8 +280,9 @@ let trk = null, trkG = null, trkFadeT = 0, lastInkT = -99, shake = 0, lastPow = 
 const balloons = [], flyers = [], fwQueue = [];
 const FX_COLS = ['#ff6b6b', '#4dabf7', '#ffd43b', '#51cf66', '#f783ac', '#9775fa'];
 // Gözlərin yeri (maşının öz ölçüsündə): x, y, radius.
-const EYES = { racer: [0.4, 0.118, 0.06], muscle: [0.412, 0.13, 0.06], classic: [0.412, 0.122, 0.058], sport: [0.398, 0.128, 0.058], coupe: [0.408, 0.12, 0.058], formula: [0.14, 0.046, 0.044] };
+const EYES = { racer: [0.4, 0.118, 0.06], muscle: [0.412, 0.13, 0.06], classic: [0.412, 0.122, 0.058], sport: [0.398, 0.128, 0.058], coupe: [0.408, 0.12, 0.058], fire: [0.42, 0.12, 0.058], police: [0.408, 0.12, 0.058], van: [0.42, 0.12, 0.058], digger: [0.13, 0.092, 0.05], formula: [0.14, 0.046, 0.044] };
 const NUM_AZ = ['bir', 'iki', 'üç', 'dörd', 'beş', 'altı', 'yeddi', 'səkkiz', 'doqquz', 'on'];
+const COLOR_DIR = { red: 'qırmızıdır', yellow: 'sarıdır', green: 'yaşıldır', blue: 'mavidir', white: 'ağdır', navy: 'göydür' };
 const COLOR_AZ = { red: 'qırmızı', yellow: 'sarı', green: 'yaşıl', blue: 'mavi', white: 'ağ', navy: 'göy' };
 const DIRT = [[-0.3, -0.1, 0.08], [-0.1, 0.12, 0.07], [0.15, -0.13, 0.06], [0.32, 0.08, 0.07], [0.0, -0.02, 0.05], [-0.38, 0.1, 0.05], [0.24, 0.0, 0.04]];
 let garages = [];
@@ -259,7 +296,7 @@ const pointers = new Map();
 // ====================================================================
 //  SƏS (hamısı sintez olunur, fayl lazım deyil)
 // ====================================================================
-let AC = null, master = null, lastBump = -9;
+let AC = null, master = null, lastBump = -9, lastSiren = -1e9;
 function audioInit() {
   try {
     if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
@@ -268,6 +305,7 @@ function audioInit() {
     master = AC.createGain(); master.gain.value = 0.55;
     const comp = AC.createDynamicsCompressor();
     master.connect(comp); comp.connect(AC.destination);
+    voiceWarm();
   } catch (e) { AC = null; }
 }
 function tone(type, f0, f1, dur, vol, delay = 0, lp = 0) {
@@ -329,6 +367,15 @@ const snd = {
   tunnel() { tone('sine', 190, 120, 0.42, 0.14); noise(0.4, 0.05, 700); },
   sparkle() { tone('triangle', 1568, 1568, 0.12, 0.15); tone('triangle', 2093, 2093, 0.12, 0.15, 0.08); tone('triangle', 2637, 2637, 0.26, 0.15, 0.16); },
   click() { tone('sine', 720, 480, 0.09, 0.15); },
+  mission() { tone('triangle', 659, 659, 0.14, 0.2); tone('triangle', 880, 880, 0.14, 0.2, 0.13); tone('triangle', 1175, 1175, 0.3, 0.2, 0.26); },
+  boing() { tone('sine', 260, 620, 0.16, 0.22); tone('sine', 620, 440, 0.16, 0.16, 0.15); },
+  siren(k) {
+    const now = performance.now(); if (now - lastSiren < 1500) { tone('square', 440, 440, 0.12, 0.08, 0, 1800); return; } lastSiren = now;
+    if (k === 'fire') for (let i = 0; i < 3; i++) { tone('sawtooth', 420, 780, 0.42, 0.09, i * 0.8, 1500); tone('sawtooth', 780, 420, 0.42, 0.09, i * 0.8 + 0.4, 1500); }
+    else if (k === 'police') for (let i = 0; i < 6; i++) { tone('square', 600, 1150, 0.2, 0.06, i * 0.36, 2200); tone('square', 1150, 600, 0.18, 0.06, i * 0.36 + 0.18, 2200); }
+    else if (k === 'ambul') for (let i = 0; i < 4; i++) { tone('square', 660, 660, 0.28, 0.07, i * 0.6, 1800); tone('square', 494, 494, 0.28, 0.07, i * 0.6 + 0.3, 1800); }
+    else for (let i = 0; i < 4; i++) { tone('square', 880, 880, 0.16, 0.07, i * 0.38, 2000); noise(0.2, 0.08, 300, i * 0.38 + 0.18); }
+  },
   fanfare() {
     const n = [523, 659, 784, 1047, 784, 1047], tt = [0, 0.13, 0.26, 0.39, 0.55, 0.68];
     n.forEach((f, i) => { const d = i === 5 ? 0.6 : 0.16; tone('triangle', f, f, d, 0.22, tt[i]); tone('square', f / 2, f / 2, d, 0.05, tt[i], 1200); });
@@ -370,6 +417,45 @@ function say(text) {
     speechSynthesis.speak(u);
   } catch (e) { /* keç */ }
 }
+
+// ---------- mehriban sözlər: əvvəl valideynin öz yazdığı səs, yoxdursa brauzerin Azərbaycan səsi ----------
+const NAMED = CHILD_NAME !== 'Balaca sürücü';                    // açıq versiyada ad yoxdur: valideyn adı öz səsində deyir
+const CALL = NAMED ? CHILD_NAME + ', ' : '';
+const VOICES = [['crash', 'asta sür!', 'Bərk toqquşanda'], ['bravo', 'afərin!', 'Düz edəndə'],
+  ...Object.keys(COLOR_AZ).map(k => ['w_' + k, `bu ${COLOR_DIR[k]}, ${COLOR_AZ[k]} qarajı tap!`, `${COLOR_AZ[k][0].toLocaleUpperCase('az')}${COLOR_AZ[k].slice(1)} maşını səhv qaraja qoyanda`])];
+const voiceRaw = new Map(), voiceBuf = new Map();                // yazılmış səslər: xam və çalınmağa hazır
+let voiceSrc = null, lastTalk = -1e9;
+function voiceStore(mode, fn) {
+  return new Promise((ok, no) => {
+    const q = indexedDB.open('ms-ses', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('ses');
+    q.onerror = () => no(q.error);
+    q.onsuccess = () => { const db = q.result, t = db.transaction('ses', mode); const out = fn(t.objectStore('ses')); t.oncomplete = () => { db.close(); ok(out); }; t.onerror = t.onabort = () => { db.close(); no(t.error); }; };
+  });
+}
+async function voiceReady(key) {   // səsi aç, əvvəlindəki sükutu tap və zəifdirsə gücləndir
+  if (!AC || !voiceRaw.has(key)) return null;
+  if (!voiceBuf.has(key)) {
+    const b = await AC.decodeAudioData(voiceRaw.get(key).slice(0)), d = b.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+    let i0 = 0; while (i0 < d.length && Math.abs(d[i0]) < pk * 0.08) i0++;
+    voiceBuf.set(key, { b, at: Math.max(0, i0 / b.sampleRate - 0.06), g: clamp(0.95 / (pk || 1), 1, 6) });
+  }
+  return voiceBuf.get(key);
+}
+function voicePlay(v) {
+  if (voiceSrc) { try { voiceSrc.stop(); } catch (e) { /* artıq bitib */ } }
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = v.b; g.gain.value = v.g * 1.4; s.connect(g); g.connect(master); s.start(0, v.at); voiceSrc = s;
+  s.onended = () => { if (voiceSrc === s) voiceSrc = null; };
+}
+function talk(key, gap = 0) {      // gap: eyni sözü dalbadal deyib uşağı bezdirməsin
+  const now = performance.now(); if (now - lastTalk < gap * 1000) return false;
+  if (voiceBuf.has(key) && AC) { lastTalk = now; voicePlay(voiceBuf.get(key)); return true; }
+  const t = VOICES.find(v => v[0] === key); if (!azVoice) return false;
+  lastTalk = now; const q = CALL + t[1]; say(q[0].toLocaleUpperCase('az') + q.slice(1)); return true;
+}
+const voiceWarm = () => { for (const k of voiceRaw.keys()) voiceReady(k).catch(() => { voiceRaw.delete(k); }); };
+if ('indexedDB' in window) voiceStore('readonly', st => { const m = []; st.openCursor().onsuccess = e => { const c = e.target.result; if (c) { m.push([c.key, c.value]); c.continue(); } }; return m; })
+  .then(m => { for (const [k, v] of m) voiceRaw.set(k, v); if (AC) voiceWarm(); }).catch(() => {});
 
 // ====================================================================
 //  FON ŞƏKİLLƏRİ (bir dəfə çəkilir)
@@ -559,11 +645,57 @@ const DRAW = {
     rr(ctx, -0.21, -0.125, 0.23, 0.25, 0.06); ctx.fillStyle = c.color; ctx.fill();
     lamps(0.44, 0.125, -0.47, 0.13, '#ffffff');
   },
+  fire(c) {        // yanğınsöndürən: üstündə nərdivan
+    wheels(0.31, -0.27, 0.23, 0.18, 0.09);
+    rr(ctx, -0.5, -0.225, 0.73, 0.45, 0.05); ctx.fillStyle = c.color; ctx.fill(); outline(c);
+    rr(ctx, 0.2, -0.22, 0.3, 0.44, 0.1); ctx.fillStyle = c.color; ctx.fill(); outline(c);
+    ctx.fillStyle = '#ffd43b'; ctx.fillRect(-0.48, -0.2, 0.68, 0.035); ctx.fillRect(-0.48, 0.165, 0.68, 0.035);
+    rr(ctx, 0.29, -0.175, 0.085, 0.35, 0.03); ctx.fillStyle = GLASS; ctx.fill();
+    ctx.fillStyle = '#f1f3f5'; ctx.fillRect(-0.47, -0.095, 0.62, 0.035); ctx.fillRect(-0.47, 0.06, 0.62, 0.035);
+    for (let i = 0; i < 8; i++) ctx.fillRect(-0.44 + i * 0.078, -0.095, 0.024, 0.19);
+    beacon(c, 0.235);
+  },
+  police(c) {      // polis maşını
+    wheels(0.27, -0.28, 0.215, 0.2, 0.1);
+    rr(ctx, -0.49, -0.205, 0.99, 0.41, 0.13); ctx.fillStyle = c.color; ctx.fill(); outline(c);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(-0.27, -0.196, 0.4, 0.392);
+    rr(ctx, -0.28, -0.155, 0.41, 0.31, 0.1); ctx.fillStyle = GLASS; ctx.fill();
+    rr(ctx, -0.21, -0.125, 0.24, 0.25, 0.06); ctx.fillStyle = '#ffffff'; ctx.fill();
+    starPath(ctx, 0.27, 0, 0.075, Math.PI / 2); ctx.fillStyle = '#ffd43b'; ctx.fill();
+    beacon(c, -0.09); lamps(0.44, 0.125, -0.475, 0.13);
+  },
+  van(c) {         // təcili yardım: üstündə ürək
+    wheels(0.29, -0.28, 0.23, 0.18, 0.09);
+    rr(ctx, -0.5, -0.225, 1, 0.45, 0.1); ctx.fillStyle = c.color; ctx.fill(); outline(c);
+    ctx.fillStyle = '#e03131'; ctx.fillRect(-0.46, -0.2, 0.62, 0.045); ctx.fillRect(-0.46, 0.155, 0.62, 0.045);
+    rr(ctx, 0.19, -0.175, 0.12, 0.35, 0.04); ctx.fillStyle = GLASS; ctx.fill();
+    const h = 0.115, x = -0.2; ctx.beginPath(); ctx.moveTo(x, h * 0.95); ctx.bezierCurveTo(x - h * 1.7, -h * 0.1, x - h * 0.8, -h * 1.35, x, -h * 0.4); ctx.bezierCurveTo(x + h * 0.8, -h * 1.35, x + h * 1.7, -h * 0.1, x, h * 0.95); ctx.closePath(); ctx.fillStyle = '#e03131'; ctx.fill();
+    beacon(c, 0.105);
+  },
+  digger(c) {      // ekskavator: tırtıl və çalov
+    const k = c.flash > 0 ? Math.sin(time * 9) * 0.035 - 0.02 : 0;
+    ctx.fillStyle = TYRE; for (const s of [-1, 1]) { rr(ctx, -0.47, s * 0.185 - 0.06, 0.7, 0.12, 0.05); ctx.fill(); }
+    ctx.fillStyle = '#5c636e'; for (const s of [-1, 1]) for (let i = 0; i < 8; i++) ctx.fillRect(-0.44 + i * 0.082, s * 0.185 - 0.05, 0.022, 0.1);
+    rr(ctx, 0.05, -0.05, 0.34 + k, 0.1, 0.03); ctx.fillStyle = c.dark; ctx.fill();
+    rr(ctx, -0.44, -0.165, 0.62, 0.33, 0.07); ctx.fillStyle = c.color; ctx.fill(); outline(c);
+    ctx.fillStyle = '#22252b'; for (let i = 0; i < 3; i++) ctx.fillRect(-0.41 + i * 0.05, -0.14, 0.022, 0.28);
+    rr(ctx, -0.21, -0.125, 0.24, 0.25, 0.05); ctx.fillStyle = GLASS; ctx.fill(); rr(ctx, -0.17, -0.095, 0.15, 0.19, 0.03); ctx.fillStyle = c.color; ctx.fill();
+    rr(ctx, 0.35 + k, -0.16, 0.12, 0.32, 0.035); ctx.fillStyle = '#868e96'; ctx.fill(); ctx.lineWidth = 0.018; ctx.strokeStyle = '#495057'; ctx.stroke();
+    ctx.fillStyle = '#dee2e6'; for (let i = 0; i < 4; i++) ctx.fillRect(0.465 + k, -0.14 + i * 0.08, 0.035, 0.04);
+  },
 };
+function beacon(c, x) {           // sayrışan işıqlar: toxunanda və sürətlə gedəndə yanır
+  const on = c.flash > 0 || Math.hypot(c.vx, c.vy) > U * 5, ph = Math.floor(time * 7) % 2;
+  for (const s of [0, 1]) {
+    const lit = on && ph === s, y = s ? 0.055 : -0.055, col = s ? '#2f8bff' : '#ff3b30';
+    if (lit) { ctx.beginPath(); ctx.arc(x, y, 0.15, 0, TAU); ctx.fillStyle = col + '66'; ctx.fill(); }
+    rr(ctx, x - 0.032, y - 0.05, 0.064, 0.1, 0.02); ctx.fillStyle = lit ? '#ffffff' : col; ctx.fill(); ctx.lineWidth = 0.012; ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.stroke();
+  }
+}
 
 function drawTrail(c) {           // sürətli maşının arxasınca öz rəngində zolaq
   const n = c.trail.length; if (n < 2 || !c.visible) return;
-  ctx.lineCap = 'round'; ctx.strokeStyle = c.key === 'white' ? '#dfe3e8' : c.color;
+  ctx.lineCap = 'round'; ctx.strokeStyle = c.key === 'white' || c.key === 'ambul' ? '#dfe3e8' : c.color;
   for (let i = 1; i < n; i++) {
     const k = i / n;
     ctx.globalAlpha = 0.42 * k; ctx.lineWidth = U * 0.3 * k;
@@ -760,14 +892,15 @@ function drawPond() {
   ctx.lineWidth = Math.max(1.5, U * 0.02); ctx.strokeStyle = 'rgba(255,255,255,0.55)';
   for (let i = 0; i < 3; i++) { const k = ((time * 0.22 + i / 3) % 1); ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.rx * k * 0.95, p.ry * k * 0.95, 0, 0, TAU); ctx.stroke(); }
   ctx.globalAlpha = 1;
-  for (const q of ducks()) {
-    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.a);
-    ctx.beginPath(); ctx.ellipse(0, 0, U * 0.17, U * 0.12, 0, 0, TAU); ctx.fillStyle = q.col; ctx.fill(); ctx.lineWidth = Math.max(1, U * 0.012); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
+  for (const q of ducks()) drawDuck(q.x, q.y, q.a, q.col);
+}
+function drawDuck(x, y, a, col, k = 1) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(k, k);
+    ctx.beginPath(); ctx.ellipse(0, 0, U * 0.17, U * 0.12, 0, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = Math.max(1, U * 0.012); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
     ctx.beginPath(); ctx.moveTo(U * 0.24, -U * 0.035); ctx.lineTo(U * 0.33, 0); ctx.lineTo(U * 0.24, U * 0.035); ctx.closePath(); ctx.fillStyle = '#ff922b'; ctx.fill();
-    ctx.beginPath(); ctx.arc(U * 0.17, 0, U * 0.085, 0, TAU); ctx.fillStyle = q.col; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(U * 0.17, 0, U * 0.085, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#1b1e22'; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.arc(U * 0.2, sd * U * 0.045, U * 0.016, 0, TAU); ctx.fill(); }
     ctx.restore();
-  }
 }
 function ducks() {                // iki ördək göldə dövrə vurur
   return [[0, '#ffe066'], [Math.PI, '#ffffff']].map(([off, col]) => { const a = time * 0.5 + off; return { x: T.pond.x + Math.cos(a) * T.pond.rx * 0.6, y: T.pond.y + Math.sin(a) * T.pond.ry * 0.55, a: Math.atan2(Math.cos(a) * T.pond.ry * 0.55, -Math.sin(a) * T.pond.rx * 0.6), col }; });
@@ -950,7 +1083,8 @@ function drawFlyers() {           // yığılan ulduz dünyadan ekranın yuxarı
 const chips = [];
 function drawChips() {            // ekrandan kənarda qalan maşınlar və ən yaxın ulduz üçün kənarda nişan: klikləyəndə kamera ora gedir
   chips.length = 0;
-  const m = U * 0.42, r = U * 0.25, bt = btnGeom(), mg = miniGeom(), zb = zoomGeom(), top = U * 1.0;
+  if ((reward && reward.t >= 0) || popups.some(p => p.k)) return;      // mükafat görünəndə qarşısını kəsməsin
+  const m = U * 0.42, r = U * 0.25, bt = btnGeom(), mg = miniGeom(), zb = zoomGeom(), top = U * 1.0, cg = cardGeom(), ab = albGeom();
   const sides = { L: [], R: [], T: [], B: [] };
   const add = (wx, wy, col, kind) => {
     const sx = (wx - cam.x) * Z, sy = (wy - cam.y) * Z;
@@ -962,13 +1096,15 @@ function drawChips() {            // ekrandan kənarda qalan maşınlar və ən 
   let best = null, bd = 1e9; const mx = cam.x + vw() / 2, my = cam.y + vh() / 2;
   const away = cars.filter(c => c.visible && c.held == null && c.pop >= 1 && (c.x < cam.x - U * 0.4 || c.x > cam.x + vw() + U * 0.4 || c.y < cam.y - U * 0.4 || c.y > cam.y + vh() + U * 0.4));   // yarısı görünürsə nişan lazım deyil
   away.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
-  for (const c of away.slice(0, 3)) add(c.x, c.y, c.color, 'car');          // yalnız ən yaxın üç maşın, ekran dolmasın
+  if (mis && away.includes(mis.car)) away.unshift(...away.splice(away.indexOf(mis.car), 1));      // tapşırıq verən maşın birinci
+  for (const c of away.slice(0, mis ? 2 : 3)) add(c.x, c.y, c.color, mis && c === mis.car ? 'mcar' : 'car');          // yalnız ən yaxın maşınlar, ekran dolmasın
+  const tg = misTarget(); if (tg) add(tg.x, tg.y, '', 'mis');
   for (const st of stars) { if (st.got || st.t < 1) continue; const d = Math.hypot(st.x - mx, st.y - my); if (d < bd) { bd = d; best = st; } }
-  if (best) add(best.x, best.y, '#ffd43b', 'star');
+  if (best && !mis) add(best.x, best.y, '#ffd43b', 'star');                  // missiya vaxtı ekran dolmasın: ulduzlar xəritədə onsuz da görünür
   // hər kənarda icazəli aralıq: düymənin, xəritənin və küncün üstünə düşməsin
   const range = {
-    L: [top, bt.y - bt.r - r * 1.8], R: [mg.y + mg.h + r * 1.8, zb[1].y - zb[1].r - r * 1.5],
-    T: [m, mg.x - r * 1.8], B: [bt.x + bt.r + r * 1.8, zb[0].x - zb[0].r - r * 1.8],
+    L: [mis ? cg.y + cg.h + r * 1.6 : top, bt.y - bt.r - r * 1.8], R: [mg.y + mg.h + r * 1.8, zb[1].y - zb[1].r - r * 1.5],
+    T: [mis ? cg.x + cg.w + r * 1.6 : m, mg.x - r * 1.8], B: [ab.x + ab.r + r * 1.8, zb[0].x - zb[0].r - r * 1.8],
   };
   for (const side of ['L', 'R', 'T', 'B']) {
     const q = sides[side], n = q.length; if (!n) continue;
@@ -982,11 +1118,13 @@ function drawChips() {            // ekrandan kənarda qalan maşınlar və ən 
     }
   }
   for (const c of chips) {
-    ctx.save(); ctx.translate(c.x, c.y);
+    const mine = c.kind === 'mis' || c.kind === 'mcar', edge = mine ? '#7048e8' : '#ff7a00', pk = c.kind === 'mis' ? 1.16 + 0.08 * Math.sin(time * 5) : 1;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.scale(pk, pk);
     ctx.beginPath(); ctx.arc(0, r * 0.12, r, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
-    ctx.save(); ctx.rotate(Math.atan2(c.sy - c.y, c.sx - c.x)); ctx.beginPath(); ctx.moveTo(r * 1.5, 0); ctx.lineTo(r * 0.9, -r * 0.5); ctx.lineTo(r * 0.9, r * 0.5); ctx.closePath(); ctx.fillStyle = '#ff7a00'; ctx.fill(); ctx.restore();
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = r * 0.14; ctx.strokeStyle = '#ff7a00'; ctx.stroke();
-    if (c.kind === 'star') { starPath(ctx, 0, 0, r * 0.66); ctx.fillStyle = '#ffd43b'; ctx.fill(); ctx.lineJoin = 'round'; ctx.lineWidth = r * 0.1; ctx.strokeStyle = '#e8a100'; ctx.stroke(); }
+    ctx.save(); ctx.rotate(Math.atan2(c.sy - c.y, c.sx - c.x)); ctx.beginPath(); ctx.moveTo(r * 1.5, 0); ctx.lineTo(r * 0.9, -r * 0.5); ctx.lineTo(r * 0.9, r * 0.5); ctx.closePath(); ctx.fillStyle = edge; ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = r * 0.14; ctx.strokeStyle = edge; ctx.stroke();
+    if (c.kind === 'mis') { if (mis.key === 'taxi' && !mis.car) emo(mis.who, 0, 0, r * 1.3); else misIcon(mis, 0, 0, r * 1.55); }
+    else if (c.kind === 'star') { starPath(ctx, 0, 0, r * 0.66); ctx.fillStyle = '#ffd43b'; ctx.fill(); ctx.lineJoin = 'round'; ctx.lineWidth = r * 0.1; ctx.strokeStyle = '#e8a100'; ctx.stroke(); }
     else {
       rr(ctx, -r * 0.62, -r * 0.34, r * 1.24, r * 0.68, r * 0.22); ctx.fillStyle = c.col; ctx.fill(); ctx.lineWidth = r * 0.08; ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.stroke();
       rr(ctx, -r * 0.2, -r * 0.22, r * 0.4, r * 0.44, r * 0.1); ctx.fillStyle = GLASS; ctx.fill();
@@ -1009,13 +1147,14 @@ function drawMinimap() {          // kiçik xəritə: yol, ulduzlar, maşınlar 
   ctx.strokeStyle = '#8f96a0'; ctx.lineWidth = T.rw * 1.5; ctx.lineJoin = 'round'; ctx.stroke(road.path);
   for (const st of stars) if (!st.got && st.t >= 1) { starPath(ctx, st.x, st.y, U * 0.6); ctx.fillStyle = '#f5b700'; ctx.fill(); }
   for (const c of cars) if (c.visible) { ctx.beginPath(); ctx.arc(c.x, c.y, U * 0.5, 0, TAU); ctx.fillStyle = c.color; ctx.fill(); ctx.lineWidth = U * 0.12; ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.stroke(); }
+  const tg = misTarget(); if (tg) { ctx.beginPath(); ctx.arc(tg.x, tg.y, U * (0.75 + 0.25 * Math.sin(time * 5)), 0, TAU); ctx.fillStyle = 'rgba(112,72,232,0.55)'; ctx.fill(); ctx.lineWidth = U * 0.2; ctx.strokeStyle = '#7048e8'; ctx.stroke(); }
   ctx.lineWidth = U * 0.18; ctx.strokeStyle = '#ff7a00'; ctx.strokeRect(cam.x, cam.y, vw(), vh());
   ctx.restore();
 }
 function drawPopups() {
   const far = Math.max(1, 0.6 / Z);          // uzaqdan baxanda rəqəmlər oxunaqlı qalsın
   for (const p of popups) {
-    const sc = easeBack(clamp(p.t / 0.25, 0, 1)) * (p.big ? 1.1 : 1) * far, al = clamp((1.2 - p.t) / 0.35, 0, 1), fs = U * 0.85 * sc;
+    const sc = easeBack(clamp(p.t / 0.25, 0, 1)) * (p.big ? 1.1 : 1) * (p.k || 1) * far, al = clamp((1.2 - p.t) / 0.35, 0, 1), fs = U * 0.85 * sc;
     if (fs < 1) continue;
     const y = p.y - U * (0.35 + p.t * 0.55) * far;
     ctx.save(); ctx.globalAlpha = al;
@@ -1104,13 +1243,14 @@ function drawStart() {
   ctx.drawImage(bgTable, 0, 0, W, H);
   const cx = W / 2, cy = H * 0.63;
   const Rx = Math.min(W * 0.38, U * 3.3), Ry = Math.min(H * 0.24, U * 1.2);
-  cars.forEach((c, i) => {
-    const a = time * 0.55 + i * TAU / 6;
+  const mine = cars.filter(own);
+  mine.forEach((c, i) => {
+    const a = time * 0.55 + i * TAU / mine.length;
     c.x = cx + Math.cos(a) * Rx; c.y = cy + Math.sin(a) * Ry;
     c.a = Math.atan2(Ry * Math.cos(a), -Rx * Math.sin(a));
     c.visible = true; c.pop = 1;
   });
-  const back = cars.filter(c => c.y < cy), front = cars.filter(c => c.y >= cy);
+  const back = mine.filter(c => c.y < cy), front = mine.filter(c => c.y >= cy);
   back.forEach(drawCar);
   // oyna düyməsi
   const r = Math.min(H * 0.15, U * 0.62) * (1 + 0.06 * Math.sin(time * 4));
@@ -1147,9 +1287,10 @@ function render() {
       ctx.scale(Z, Z); ctx.translate(-cam.x, -cam.y);
       ctx.drawImage(bgWorld, cam.x * BG_S, cam.y * BG_S, w * BG_S, h * BG_S, cam.x, cam.y, w, h);
       if (trk) ctx.drawImage(trk, cam.x * BG_S, cam.y * BG_S, w * BG_S, h * BG_S, cam.x, cam.y, w, h);
-      drawPond(); drawPitch(); drawRoadWorld(); drawMud(); drawPaints(); drawWashFloor(); for (const r of T.ramps) drawRamp(r); drawFuelPad();
+      drawPond(); drawPitch(); drawRoadWorld(); drawCross(); drawMud(); drawPaints(); drawWashFloor(); for (const r of T.ramps) drawRamp(r); drawFuelPad();
       for (const G of T.goals) drawGoal(G);
       drawStars(); for (const b of cones) drawCone(b);
+      drawMisGround(); drawMisDucks();
     } else ctx.drawImage(bgYard, 0, 0, W, H);
     for (const g of garages) drawGarage(g);
     drawBall();
@@ -1157,7 +1298,7 @@ function render() {
     for (const c of cars) if (c.parked) drawCar(c);
     for (const c of cars) if (!c.parked && c.held == null) drawCar(c);
     for (const c of cars) if (!c.parked && c.held != null) drawCar(c);
-    if (tbl) { for (const h of T.houses) drawHouse(h); for (const t of T.trees) drawTree(t); drawWashGantry(); drawTunnel(); drawGate(); drawLight(); drawFuelPump(); drawBalloons(); }
+    if (tbl) { for (const h of T.houses) drawHouse(h); for (const t of T.trees) drawTree(t); drawWashGantry(); drawTunnel(); drawGate(); drawLight(); drawFuelPump(); drawBalloons(); drawMisAir(); }
     drawParts();
     if (tbl) drawPopups();
     // raund bitəndə böyük ulduz
@@ -1178,9 +1319,10 @@ function render() {
     }
     ctx.restore();
     // ---- ekrana bağlı hissələr ----
-    if (tbl) { drawStarCounter(); drawFlyers(); drawChips(); drawMinimap(); drawZoomButtons(); }
+    if (tbl) { drawStarCounter(); drawFlyers(); drawChips(); drawMinimap(); drawCard(); drawZoomButtons(); drawAlbBtn(); }
     drawModeButton();
     drawHint();
+    if (tbl) { drawReward(); drawAlbum(); }
   }
   if (trans) { ctx.fillStyle = `rgba(255,255,255,${Math.sin(Math.PI * clamp(trans.t / trans.d, 0, 1))})`; ctx.fillRect(0, 0, W, H); }
   drawCursor();
@@ -1233,9 +1375,10 @@ function ring(x, y) { spawn({ x, y, vx: 0, vy: 0, g: 0, life: 0.4, max: 0.4, siz
 // ====================================================================
 const CAR_R = 0.24, CAR_OFF = 0.22;   // maşın iki dairədən ibarət sayılır
 function carCircles(c) { const dx = Math.cos(c.a) * U * CAR_OFF, dy = Math.sin(c.a) * U * CAR_OFF; return [c.x + dx, c.y + dy, c.x - dx, c.y - dy]; }
-function bumpFx(x, y, v) {
+function bumpFx(x, y, v, crash = false) {
   const k = clamp(v / (U * 18), 0.18, 1); snd.bump(k);
   if (v > U * 5) sparks(x, y, 6);
+  if (crash && v > U * 8) talk('crash', 9);                       // avariya: mehriban «asta sür»
   if (v > U * 8) { pow(x, y); shake = Math.max(shake, clamp(v / (U * 26), 0.25, 0.8)); }
 }
 
@@ -1253,7 +1396,7 @@ function collide(A, B, ca, cb, ra, rb, ima, imb, rest, bFixed = false) {
   if (vn < 0 && ima + imb > 0) {
     const j = -(1 + rest) * vn / (ima + imb);
     A.vx -= j * ima * nx; A.vy -= j * ima * ny; B.vx += j * imb * nx; B.vy += j * imb * ny;
-    if (-vn > U * 3.5) bumpFx(px, py, -vn);
+    if (-vn > U * 3.5) bumpFx(px, py, -vn, !A.kind && !B.kind);      // topa vurmaq avariya deyil
   }
   return vn < 0 ? -vn : 0;       // zərbənin gücü
 }
@@ -1267,7 +1410,7 @@ function wallsCar(c) {
   else if (maxX > WW) { c.x -= maxX - WW; if (c.vx > 0) { hit = Math.max(hit, c.vx); if (free) c.vx = -c.vx * 0.45; } }
   if (minY < 0) { c.y -= minY; if (c.vy < 0) { hit = Math.max(hit, -c.vy); if (free) c.vy = -c.vy * 0.45; } }
   else if (maxY > WH) { c.y -= maxY - WH; if (c.vy > 0) { hit = Math.max(hit, c.vy); if (free) c.vy = -c.vy * 0.45; } }
-  if (free && hit > U * 4) bumpFx(c.x, c.y, hit);
+  if (free && hit > U * 4) bumpFx(c.x, c.y, hit, true);
 }
 
 function physics(dt) {
@@ -1330,6 +1473,10 @@ function physics(dt) {
     if (Math.abs(A.x - h.x) > U * 1.6 || Math.abs(A.y - h.y) > U * 1.4) continue;
     collide(A, h, carCircles(A), [h.x - U * 0.32, h.y, h.x + U * 0.32, h.y], U * CAR_R, U * 0.46, A.held != null ? 0 : 1, 0, 0.4, true);
   }
+  if (mode === 'table' && mis && mis.key === 'ducks') for (const d of duckRow()) for (const A of act) {      // ördəklərin üstündən keçmək olmur: maşın yumşaq dayanır
+    if (Math.abs(A.x - d.x) > U || Math.abs(A.y - d.y) > U) continue;
+    if (collide(A, { x: d.x, y: d.y, vx: 0, vy: 0 }, carCircles(A), [d.x, d.y], U * CAR_R, U * 0.24, A.held != null ? 0 : 1, 0, 0.2, true) >= 0 && mis.quackT < 1.7) { mis.quackT = 2.2; mis.hop = 1; snd.quack(); }
+  }
   for (const b of props) {
     if (!b.visible) continue;
     const f = Math.exp(-b.fr * dt); b.vx *= f; b.vy *= f;
@@ -1363,10 +1510,12 @@ function physics(dt) {
 // ====================================================================
 //  OYUN: MASA
 // ====================================================================
-function resetCar(c) { c.parked = false; c.g = null; c.held = null; c.anim = null; c.vx = 0; c.vy = 0; c.wrong = 0; c.zone = null; c.dwell = 0; c.bounce = 0; c.lights = 0; c.dirt = 0; c.shine = 0; c.jump = 0; c.inTunnel = false; c.ink = 0; c.trail.length = 0; c.inPond = false; c.gs = 0; c.gOk = false; }
+function resetCar(c) { c.parked = false; c.g = null; c.held = null; c.anim = null; c.vx = 0; c.vy = 0; c.wrong = 0; c.zone = null; c.dwell = 0; c.bounce = 0; c.lights = 0; c.dirt = 0; c.shine = 0; c.jump = 0; c.inTunnel = false; c.ink = 0; c.trail.length = 0; c.inPond = false; c.gs = 0; c.gOk = false; c.flash = 0; c.pax = null; }
 function setupTable() {
   garages = []; round = null; hint = null; popups.length = 0;
-  shuffle(cars.slice()).forEach((c, i) => {     // maşınlar start xəttinin arxasında növbəyə düzülür
+  for (const c of cars) if (!own(c)) { resetCar(c); c.visible = false; }
+  misReset();
+  shuffle(cars.filter(own)).forEach((c, i) => {     // maşınlar start xəttinin arxasında növbəyə düzülür
     resetCar(c); c.visible = true;
     const q = roadAt(T.gate.s - U * (0.95 + i * 1.25));
     c.x = q.x; c.y = q.y; c.a = q.ang; c.px = c.x; c.py = c.y;
@@ -1374,7 +1523,7 @@ function setupTable() {
   });
   ball.x = T.ballHome.x; ball.y = T.ballHome.y; ball.vx = 0; ball.vy = 0; ball.visible = true; ball.scoredT = -1;
   resetCones(false);
-  light.phase = 'green'; light.t = 0; light.ang = 0; fuelT = 0;
+  light.phase = 'green'; light.t = 0; light.ang = 0; fuelT = 0; fuelCar = null;
   if (trkG) trkG.clearRect(0, 0, TW, TH);
   flyers.length = 0; fwQueue.length = 0;
   const q = roadAt(T.gate.s - U * 3.2);          // kamera start xəttindəki maşınlara baxır
@@ -1385,7 +1534,7 @@ function setupTable() {
 }
 function balloonOk(x, y) {
   const near = (o, d) => Math.hypot(x - o.x, y - o.y) < d, F = T.fuel;
-  if (near(T.wash, U) || near(T.tunnel, U * 1.3) || near(T.mud, U * 0.8) || near(T.gate, U) || near(T.light, U * 0.8) || near(T.pond, U * 1.5)) return false;
+  if (near(T.wash, U) || near(T.tunnel, U * 1.3) || near(T.mud, U * 0.8) || near(T.gate, U) || near(T.light, U * 0.8) || near(T.pond, U * 1.5) || near(T.cross, U * 1.5) || (mis && mis.pax && near(mis.pax, U))) return false;
   if (Math.abs(x - F.x) < F.w / 2 + U * 0.3 && Math.abs(y - F.y) < F.h / 2 + U * 0.5) return false;
   if (T.goals.some(G => x > G.x - U * 0.3 && x < G.x + G.w + U * 0.3 && y > G.y - U * 0.5 && y < G.y + G.h + U * 0.3)) return false;
   if (T.paints.some(p => near(p, U * 0.6)) || T.trees.some(q => near(q, U * 0.8)) || T.houses.some(q => near(q, U * 1.2))) return false;
@@ -1396,7 +1545,7 @@ function placeBalloon(b) {
   for (let i = 0; i < 60; i++) {
     const x = rand(U * 0.6, WW - U * 0.6), y = rand(U * 0.9, WH - U * 0.6);
     if (balloonOk(x, y)) {
-      b.x = x; b.y = y; b.dead = false; b.pop = 0; b.col = FX_COLS[Math.floor(rand(0, FX_COLS.length))];
+      b.x = x; b.y = y; b.dead = false; b.pop = 0; b.col = balloonCol();
       if (x > cam.x && x < cam.x + vw() && y > cam.y && y < cam.y + vh()) snd.pop();    // yalnız ekranda görünəndə səs
       return;
     }
@@ -1404,14 +1553,16 @@ function placeBalloon(b) {
   b.wait = 1;                     // yer tapılmadı: bir az sonra yenə yoxla
 }
 function popBalloon(b) {
+  const mine = mis && mis.key === 'pop' && b.col === mis.col;
   b.dead = true; b.wait = rand(3, 6);
   snd.balloon(); shake = Math.max(shake, 0.2);
   const x = b.x, y = b.y - U * 0.3;
   ringFx(x, y, U * 0.5, b.col, 0.35);
   for (let i = 0; i < 22; i++) { const a = rand(0, TAU), v = rand(2, 6) * U; spawn({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: U * 4, life: rand(0.6, 1.1), max: 1.1, size: U * rand(0.07, 0.13), color: i % 4 ? b.col : '#ffffff', shape: 'rect', rot: rand(0, TAU), vr: rand(-10, 10) }); }
+  if (mine) misHit(x, y);
 }
 function fixStarS(d) {            // ulduz maşın yumanın, tunelin, palçığın və şlaqbaumun üstünə düşməsin
-  for (const [c, hw] of [[T.wash.s, U * 0.8], [T.tunnel.s, T.tunnel.len / 2 + U * 0.5], [T.mud.s, U * 0.7], [T.gate.s, U * 0.6]]) {
+  for (const [c, hw] of [[T.wash.s, U * 0.8], [T.tunnel.s, T.tunnel.len / 2 + U * 0.5], [T.mud.s, U * 0.7], [T.gate.s, U * 0.6], [T.cross.s, U * 0.7]]) {
     let df = (d - c) % road.total; if (df > road.total / 2) df -= road.total; if (df < -road.total / 2) df += road.total;
     if (Math.abs(df) < hw) return c + (df >= 0 ? 1 : -1) * (hw + U * 0.1);
   }
@@ -1489,15 +1640,16 @@ function updateTable(dt) {
 
   // Yanacaqdoldurma: maşın meydançada dayananda göstərici dolur.
   {
-    const F = T.fuel; let on = null;
-    for (const c of cars) if (c.visible && c.pop >= 1 && Math.abs(c.x - F.x) < F.w / 2 && Math.abs(c.y - F.y) < F.h / 2) { on = c; break; }
+    const F = T.fuel, need = mis && mis.key === 'fuel' ? mis.car : null; let on = null;
+    for (const c of cars) if (c.visible && c.pop >= 1 && Math.abs(c.x - F.x) < F.w / 2 && Math.abs(c.y - F.y) < F.h / 2 && (!on || c === need)) on = c;
     if (on) {
+      if (on !== fuelCar) { fuelCar = on; fuelT = 0; }
       if (fuelT < 1) {
         fuelT = Math.min(1, fuelT + dt / 1.6);
         if (time - lastGlug > 0.28) { lastGlug = time; snd.glug(); }
-        if (fuelT >= 1) { snd.ding(); on.lights = 1; on.bounce = 1; starBurst(on.x, on.y, 6); }
+        if (fuelT >= 1) { snd.ding(); on.lights = 1; on.bounce = 1; starBurst(on.x, on.y, 6); if (on === need) misDone(on.x, on.y); }
       }
-    } else if (fuelT > 0) fuelT = Math.max(0, fuelT - dt / 0.8);
+    } else { fuelCar = null; if (fuelT > 0) fuelT = Math.max(0, fuelT - dt / 0.8); }
   }
 
   // Ulduzlar: yolda sürən maşın ulduzu yığır, hər ulduzda rəqəm bir vahid artır.
@@ -1512,7 +1664,7 @@ function updateTable(dt) {
   }
   if (starsDoneT >= 0) {
     const before = starsDoneT; starsDoneT += dt;
-    if (before < 0.5 && starsDoneT >= 0.5) { snd.fanfare(); confetti(); fireworks(5); say('Afərin!'); for (const c of cars) { c.bounce = 1; c.lights = 1; } }
+    if (before < 0.5 && starsDoneT >= 0.5) { snd.fanfare(); confetti(); fireworks(5); talk('bravo'); for (const c of cars) { c.bounce = 1; c.lights = 1; } }
     if (starsDoneT > 3.4) { starN = Math.min(10, starN + 1); store.set('ms.stars.n', starN); spawnStars(); }
   }
 
@@ -1525,6 +1677,7 @@ function updateTable(dt) {
         snd.whistle(); say('Qol!'); goalConfetti(G); fireworks(2); shake = Math.max(shake, 0.35);
         ball.awayT = 0;
         popups.push({ txt: 'QOL!', x: T.pitch.cx, y: T.pitch.cy, t: 0, big: true, col: '#e8590c' });
+        if (mis && mis.key === 'goal') misHit(T.pitch.cx, T.pitch.cy + U * 1.1);
       }
       const P = T.pitch, mg = U * 0.9;       // top meydançadan uzaqlaşıb qalıbsa, bir azdan özü mərkəzə qayıdır
       if (ball.x < P.x - mg || ball.x > P.x + P.w + mg || ball.y < P.y - mg || ball.y > P.y + P.h + mg) ball.awayT += dt; else ball.awayT = 0;
@@ -1620,7 +1773,347 @@ function updateTable(dt) {
     if ((nDown === cones.length && coneT > 2.4) || coneT > 14) resetCones(true);
   }
 
+  updateMis(dt);
   for (let i = popups.length - 1; i >= 0; i--) { popups[i].t += dt; if (popups[i].t > 1.2) popups.splice(i, 1); }
+}
+
+// ====================================================================
+//  MİSSİYALAR (masa şəhərində şəkilli tapşırıqlar, yapışqan şəkillər, yeni maşınlar)
+// ====================================================================
+// Uduzmaq və vaxt yoxdur: missiya istənilən qədər gözləyir, uzun müddət toxunulmasa sakitcə başqası ilə əvəz olunur.
+const emoCache = new Map();
+function emo(txt, x, y, s) {      // emoji bir dəfə çəkilib yadda saxlanır: ölçüsü dəyişən mətn hər kadrda çox yavaş çəkilir
+  const m = ctx.getTransform(), px = clamp(Math.pow(2, Math.ceil(Math.log2(Math.max(1, s * Math.hypot(m.a, m.b))))), 32, 256), id = txt + px;
+  let c = emoCache.get(id);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = Math.round(px * 1.4);
+    const g = c.getContext('2d'); g.font = `${px}px ${EMOJI}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000000';
+    g.fillText(txt, c.width / 2, c.height / 2 + px * 0.06); emoCache.set(id, c);
+  }
+  const k = s * 1.4; ctx.drawImage(c, x - k / 2, y - k / 2, k, k);
+}
+const viewDist = o => Math.hypot(o.x - cam.x - vw() / 2, o.y - cam.y - vh() / 2);
+const saveMis = () => { store.set('ms.stick.n', stickN); store.set('ms.mis.lv', misLv); };
+function misCar() {               // tapşırığı verən maşın: uşağın oynadığı, yoxdursa ekranın ortasına ən yaxın olan
+  const ok = c => c.visible && c.pop >= 1 && !c.pax && Math.hypot(c.x - T.fuel.x, c.y - T.fuel.y) > U * 1.3 && Math.hypot(c.x - T.wash.x, c.y - T.wash.y) > U * 1.3 && !c.inTunnel;
+  if (cam.focus && ok(cam.focus)) return cam.focus;
+  return cars.filter(ok).sort((a, b) => viewDist(a) - viewDist(b))[0] || null;
+}
+function paxSpot(h) {             // sərnişinin yol kənarında gözlədiyi yer: ekrana yaxın, evdən uzaq
+  let best = null, bs = 1e9;
+  for (let i = 0; i < 90; i++) {
+    const q = roadAt(rand(0, road.total)), p = fromLocal(q, 0, (Math.random() < 0.5 ? -1 : 1) * (T.rw / 2 + U * 0.42));
+    if (p.x < U * 0.7 || p.x > WW - U * 0.7 || p.y < U * 1.1 || p.y > WH - U * 0.6 || roadDist(p.x, p.y) < T.rw / 2 + U * 0.3) continue;
+    if (Math.hypot(p.x - h.x, p.y - h.y) < U * 4.5 || !balloonOk(p.x, p.y)) continue;
+    const s = Math.abs(viewDist(p) - U * 2.4); if (s < bs) { bs = s; best = p; }
+  }
+  return best;
+}
+function fixBalloons(m) {         // tapşırıqdakı rəngdən kifayət qədər şar olsun
+  const left = m.need - m.n, rest = balloons.filter(b => !b.dead && b.col !== m.col).sort((a, b) => viewDist(a) - viewDist(b));
+  let have = balloons.filter(b => !b.dead && b.col === m.col).length;
+  while (have < left && rest.length) { const b = rest.shift(); b.col = m.col; b.pop = 0; have++; }
+  if (m.col === '#ff6b6b') for (const b of rest) if (b.col === '#f783ac') { b.col = '#4dabf7'; b.pop = 0; }      // çəhrayı qırmızı ilə qarışmasın
+}
+function balloonCol() {
+  if (mis && mis.key === 'pop') {
+    if (balloons.filter(b => !b.dead && b.col === mis.col).length < mis.need - mis.n) return mis.col;
+    const p = FX_COLS.filter(c => c !== mis.col && !(mis.col === '#ff6b6b' && c === '#f783ac')); return p[Math.floor(rand(0, p.length))];
+  }
+  return FX_COLS[Math.floor(rand(0, FX_COLS.length))];
+}
+function startMis(key) {
+  const lv = misLv[key] | 0, m = { key, t: 0, age: 0, n: 0, need: 1, car: null, col: null, pax: null, house: null, who: '', walk: 0, stop: false, quackT: 0, hop: 0, look: 0, tip: '', txt: '', bump: 0 };
+  if (key === 'fuel' || key === 'wash') {
+    m.car = misCar(); if (!m.car) return false;
+    if (key === 'wash') { m.car.dirt = 1; m.car.dirtCol = MUD_COL; m.car.shine = 0; snd.splat(); mudSplash(m.car.x, m.car.y, MUD_COL); m.tip = 'Yumağa apar'; m.txt = 'Maşın çirklənib. Onu yumağa apar!'; }
+    else { m.tip = 'Yanacaq doldur'; m.txt = 'Maşının yanacağı bitib. Onu yanacaqdoldurmaya apar!'; }
+  } else if (key === 'taxi') {
+    const near = [[1, 'mavi'], [2, 'qırmızı'], [3, 'bənövşəyi'], [4, 'yaşıl']].sort((a, b) => viewDist(T.houses[a[0]]) - viewDist(T.houses[b[0]]));
+    const [hi, colAz] = near[Math.floor(rand(0, 2))], [who, whoAz] = shuffle(PAX.slice())[0];
+    m.house = T.houses[hi]; m.hi = hi; m.who = who; m.pax = paxSpot(m.house); if (!m.pax) return false;
+    m.tip = `${whoAz}: ${colAz} evə`; m.txt = `${whoAz} evə getmək istəyir. Onu ${colAz} evə apar!`;
+  } else if (key === 'pop') {
+    const [col, colAz] = MIS_COLS[Math.floor(rand(0, MIS_COLS.length))]; m.col = col; m.need = clamp(3 + lv, 3, 5);
+    m.tip = `${m.need} ${colAz} şar`; m.txt = `${NUM_AZ[m.need - 1]} ${colAz} şar partlat!`; fixBalloons(m);
+  } else if (key === 'goal') { m.need = clamp(2 + lv, 2, 4); m.tip = `${m.need} qol vur`; m.txt = `Maşınla ${NUM_AZ[m.need - 1]} qol vur!`; }
+  else if (key === 'ducks') { m.tip = 'Dayan, gözlə'; m.txt = 'Ördəklər yolu keçir. Dayan və gözlə!'; }
+  mis = m; snd.mission(); say(m.txt);
+  return true;
+}
+function nextMis() {              // əvvəl asandan çətinə sabit sıra, sonra qarışıq (dalbadal eyni missiya olmur)
+  const seen = MIS_ORDER.filter(k => !(misLv[k] > 0));
+  const list = seen.length ? seen : shuffle(MIS_ORDER.slice());
+  for (const k of [...list, ...MIS_ORDER]) if ((k !== lastMis || list.length === 1) && startMis(k)) { lastMis = k; return; }
+  misWait = 2;
+}
+function misHit(x, y) {           // sayılan missiyada bir addım: rəqəm çıxır, səs deyir
+  mis.n++; mis.t = 0; mis.bump = 1;
+  snd.note(mis.n - 1); say(NUM_AZ[mis.n - 1]);
+  popups.push({ txt: String(mis.n), x, y, t: 0, col: '#7048e8' });
+  if (mis.n >= mis.need) misDone(x, y);
+}
+function misDone(x, y) {
+  const m = mis; mis = null; misWait = 7;
+  misLv[m.key] = (misLv[m.key] | 0) + 1; stickN++; saveMis();
+  if (m.car) { m.car.bounce = 1; m.car.lights = 1; m.car.pax = null; }
+  snd.sparkle(); starBurst(x, y, 12); ringFx(x, y, U * 0.9, 'rgba(112,72,232,0.8)', 0.6);
+  reward = { t: -0.7, i: (stickN - 1) % STICK.length, un: cars.find(c => c.need === stickN) || null, sung: false };
+}
+function misReset() { mis = null; misWait = 5; reward = null; album = null; for (const c of cars) c.pax = null; }
+function newCarIn(c) {            // qazanılan maşın ekranın ortasına yaxın yolda peyda olur
+  let best = null, bd = 1e9;
+  for (let d = 0; d < road.total; d += U * 0.4) {
+    const q = roadAt(d), far = (o, k) => Math.hypot(q.x - o.x, q.y - o.y) > U * k;
+    if (!far(T.gate, 1.2) || !far(T.tunnel, 1.6) || !far(T.wash, 1.2) || !far(T.cross, 1.2) || cars.some(o => o !== c && o.visible && !far(o, 1.2))) continue;
+    const v = viewDist(q); if (v < bd) { bd = v; best = q; }
+  }
+  if (!best) best = roadAt(T.gate.s + U * 2);
+  resetCar(c); c.visible = true; c.x = best.x; c.y = best.y; c.a = best.ang; c.px = c.x; c.py = c.y; c.pop = 0; c.popDelay = 0.05; c.flash = 4;
+  if (![...pointers.values()].some(r => r.car)) { cam.focus = null; cam.goto = { x: c.x, y: c.y }; }
+  snd.fanfare(); snd.siren(c.horn); confetti(); fireworks(4); say('Yeni maşın!');
+  popups.push({ txt: 'YENİ MAŞIN!', x: c.x, y: c.y, t: -0.6, k: 0.62, col: '#7048e8' });
+}
+function misTarget() {            // indi hara getmək lazımdır
+  if (!mis) return null;
+  switch (mis.key) {
+    case 'fuel': return T.fuel;
+    case 'wash': return T.wash;
+    case 'taxi': return mis.car ? mis.house : mis.pax;
+    case 'goal': return ball;
+    case 'ducks': return T.cross;
+    default: return balloons.filter(b => !b.dead && b.col === mis.col).sort((a, b) => viewDist(a) - viewDist(b))[0] || null;
+  }
+}
+// Ördək ailəsi: meydançanın tərəfindən zebradan keçib gölə gedir.
+const DUCK_N = 4, DUCK_GAP = 0.42;
+function duckLine() { const c = T.cross, y0 = c.y - U * 1.2; return { x: c.x, y0, len: T.pond.y - T.pond.ry * 0.75 - y0 }; }
+function duckRow() {
+  const L = duckLine(), out = [];
+  for (let i = 0; i < DUCK_N; i++) {
+    const s = mis.walk - i * U * DUCK_GAP, wait = s < 0;      // növbəsini gözləyən balalar yol kənarında yan-yana durur
+    if (s >= L.len) continue;
+    out.push({ i, x: L.x + (wait ? -Math.min(i, -s / (U * DUCK_GAP)) * U * 0.34 : 0), y: L.y0 + Math.max(0, s), a: wait && i ? 0 : Math.PI / 2, on: !wait });
+  }
+  return out;
+}
+function updateDucks(dt) {
+  const m = mis, c = T.cross, L = duckLine();
+  let near = false, busy = false;
+  for (const k of cars) {
+    if (!k.visible || k.pop < 1) continue;
+    const d = Math.hypot(k.x - c.x, k.y - c.y), v = Math.hypot(k.vx, k.vy);
+    if (d < U * 4.2) near = true;
+    if ((Math.abs(k.x - c.x) < U * 0.95 && k.y > L.y0 - U * 0.3 && k.y < c.y + U * 1.1) || (d < U * 2.8 && v > U * 1.6)) busy = true;
+  }
+  m.stop = !near || busy; m.hop = Math.max(0, m.hop - dt / 0.3);
+  if (m.stop) {
+    if (near) { m.quackT -= dt; if (m.quackT <= 0) { m.quackT = 2.2; snd.quack(); m.hop = 1; } }       // maşın zebradadır: gözləyib səslənirlər
+    return;
+  }
+  const was = m.walk; m.walk += U * 0.75 * dt; m.t = 0;
+  for (let i = 0; i < DUCK_N; i++) { const e = L.len + i * U * DUCK_GAP; if (was < e && m.walk >= e) { snd.splash(); mudSplash(L.x, L.y0 + L.len, '#a5d8ff'); if (i === 0) snd.quack(); } }
+  if (m.walk >= L.len + (DUCK_N - 1) * U * DUCK_GAP) misDone(L.x, L.y0 + L.len);
+}
+function updateMis(dt) {
+  if (reward) {
+    reward.t += dt;
+    if (!reward.sung && reward.t >= 0) { reward.sung = true; snd.fanfare(); talk('bravo'); }
+    if (reward.t > 2.7) { const u = reward.un; reward = null; albB = 1; snd.pop(); if (u) newCarIn(u); }
+  }
+  if (albB > 0) albB = Math.max(0, albB - dt / 0.4);
+  if (!mis) { if (!reward && starsDoneT < 0) { misWait -= dt; if (misWait <= 0) nextMis(); } return; }
+  const m = mis; m.t += dt; m.age += dt; m.look += dt; if (m.bump > 0) m.bump = Math.max(0, m.bump - dt / 0.35);
+  if (m.key === 'fuel' && Math.random() < dt * 4) smoke(m.car.x - Math.cos(m.car.a) * U * 0.5, m.car.y - Math.sin(m.car.a) * U * 0.5);       // mühərrik öskürür
+  if (m.key === 'wash' && m.car.dirt === 0) { misDone(m.car.x, m.car.y); return; }
+  if (m.key === 'pop' && m.look > 1) { m.look = 0; fixBalloons(m); }
+  if (m.key === 'taxi') {
+    if (!m.car) {
+      const c = cars.find(k => k.visible && k.pop >= 1 && Math.hypot(k.x - m.pax.x, k.y - m.pax.y) < U * 0.78);
+      if (c) { m.car = c; c.pax = m.who; c.bounce = 1; m.t = 0; snd.boing(); ringFx(m.pax.x, m.pax.y, U * 0.5, 'rgba(112,72,232,0.8)'); }
+    } else if (Math.hypot(m.car.x - m.house.x, m.car.y - m.house.y) < U * 1.45) { misDone(m.house.x, m.house.y); return; }
+  }
+  if (m.key === 'ducks') { updateDucks(dt); if (!mis) return; }
+  if (m.t > 150 && !m.car?.pax) { mis = null; misWait = 1; }       // çoxdan toxunulmayıb: başqa missiya
+}
+
+// ---------- missiyanın şəkilləri ----------
+function miniHouse(x, y, s, col, dark) {
+  ctx.lineJoin = 'round'; ctx.lineWidth = s * 0.06; ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+  rr(ctx, x - s * 0.33, y - s * 0.06, s * 0.66, s * 0.48, s * 0.05); ctx.fillStyle = '#fff4dc'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - s * 0.47, y); ctx.lineTo(x, y - s * 0.44); ctx.lineTo(x + s * 0.47, y); ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.stroke();
+  rr(ctx, x - s * 0.1, y + s * 0.13, s * 0.2, s * 0.29, s * 0.03); ctx.fillStyle = dark; ctx.fill();
+}
+function miniBalloon(x, y, s, col) {
+  ctx.beginPath(); ctx.moveTo(x, y + s * 0.2); ctx.quadraticCurveTo(x + s * 0.08, y + s * 0.34, x, y + s * 0.46); ctx.lineWidth = Math.max(1, s * 0.035); ctx.strokeStyle = 'rgba(60,60,60,0.7)'; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x, y - s * 0.1, s * 0.27, s * 0.33, 0, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = Math.max(1, s * 0.04); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(x - s * 0.09, y - s * 0.22, s * 0.055, s * 0.09, -0.5, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
+}
+function miniCar(c, x, y, L) {
+  const d = c.dirt; ctx.save(); ctx.translate(x, y); ctx.scale(L, L);
+  DRAW[c.type](c);
+  if (d > 0) { ctx.fillStyle = c.dirtCol; for (const [dx, dy, r] of DIRT) { ctx.beginPath(); ctx.arc(dx, dy, r, 0, TAU); ctx.fill(); } }
+  ctx.restore();
+}
+function misIcon(m, x, y, s) {    // tapşırığın şəkli: hara və ya nə
+  if (m.key === 'fuel') emo('\u26FD', x, y, s * 0.82);
+  else if (m.key === 'wash') emo('\u{1F6BF}', x, y, s * 0.82);
+  else if (m.key === 'taxi') miniHouse(x, y, s * 0.92, m.house.col, m.house.dark);
+  else if (m.key === 'pop') miniBalloon(x, y, s, m.col);
+  else if (m.key === 'goal') emo('\u26BD', x, y, s * 0.78);
+  else emo('\u{1F986}', x, y, s * 0.82);
+}
+function bubble(x, y, s, draw) {  // danışıq buludcuğu; (x, y) quyruğunun ucu
+  const r = s * 0.5, cy = y - s * 0.72;
+  ctx.beginPath(); ctx.moveTo(x - r * 0.28, cy + r * 0.8); ctx.lineTo(x, y); ctx.lineTo(x + r * 0.28, cy + r * 0.8); ctx.closePath(); ctx.fillStyle = '#7048e8'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, cy, r * 1.06, 0, TAU); ctx.fillStyle = '#7048e8'; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, cy, r * 0.94, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+  draw(x, cy, s * 0.72);
+}
+function pulseRing(x, y, r, ry = r) {
+  const k = 0.5 + 0.5 * Math.sin(time * 5);
+  ctx.beginPath(); ctx.ellipse(x, y, r * (1 + 0.06 * k), ry * (1 + 0.06 * k), 0, 0, TAU);
+  ctx.lineWidth = U * 0.07; ctx.strokeStyle = `rgba(112,72,232,${0.45 + 0.45 * k})`; ctx.stroke();
+}
+function downArrow(x, y, k) {     // hədəfin üstündə atılıb-düşən ox
+  const s = U * 0.3 * k, b = Math.abs(Math.sin(time * 4)) * U * 0.14 * k;
+  ctx.save(); ctx.translate(x, y - b); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-s * 0.75, -s * 0.8); ctx.lineTo(-s * 0.28, -s * 0.8); ctx.lineTo(-s * 0.28, -s * 1.6); ctx.lineTo(s * 0.28, -s * 1.6); ctx.lineTo(s * 0.28, -s * 0.8); ctx.lineTo(s * 0.75, -s * 0.8); ctx.closePath();
+  ctx.lineJoin = 'round'; ctx.lineWidth = s * 0.3; ctx.strokeStyle = '#ffffff'; ctx.stroke(); ctx.fillStyle = '#7048e8'; ctx.fill(); ctx.restore();
+}
+function drawCross() {            // piyada (ördək) keçidi: zebra və nişan
+  const c = T.cross, n = 6, h = T.rw / n;
+  ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.ang); ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.fillStyle = '#8f96a0'; ctx.fillRect(-U * 0.36, -T.rw * 0.45, U * 0.72, T.rw * 0.9);
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'; for (let i = 0; i < n; i++) ctx.fillRect(-U * 0.31, -T.rw / 2 + (i + 0.22) * h, U * 0.62, h * 0.56);
+  ctx.restore();
+  const p = { x: c.x + U * 0.85, y: c.y - U * 0.85 }, r = U * 0.27;
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(Math.PI / 4); rr(ctx, -r * 0.8, -r * 0.8, r * 1.6, r * 1.6, r * 0.25); ctx.fillStyle = '#ffd43b'; ctx.fill(); ctx.lineWidth = r * 0.14; ctx.strokeStyle = '#343a40'; ctx.stroke(); ctx.restore();
+  emo('\u{1F986}', p.x, p.y, r * 1.15);
+}
+function drawMisGround() {        // maşınların altında: hədəfin ətrafında parıltı, gözləyən sərnişin
+  if (!mis) return;
+  const m = mis;
+  if (m.key === 'fuel') pulseRing(T.fuel.x, T.fuel.y, T.fuel.w * 0.68, T.fuel.h * 0.72);
+  else if (m.key === 'wash') pulseRing(T.wash.x, T.wash.y, U * 0.85);
+  else if (m.key === 'taxi' && m.car) pulseRing(m.house.x, m.house.y, U * 0.98, U * 0.8);
+  else if (m.key === 'taxi') { pulseRing(m.pax.x, m.pax.y, U * 0.36); emo(m.who, m.pax.x, m.pax.y - Math.abs(Math.sin(time * 3)) * U * 0.07, U * 0.52); }
+  else if (m.key === 'pop') { for (const b of balloons) if (!b.dead && b.col === m.col) pulseRing(b.x, b.y - U * 0.28, U * 0.4); }
+  else if (m.key === 'goal') pulseRing(ball.x, ball.y, U * 0.3);
+}
+function drawMisDucks() {
+  if (!mis || mis.key !== 'ducks') return;
+  const hop = Math.sin(mis.hop * Math.PI) * U * 0.1;
+  for (const q of duckRow().reverse()) { const wad = q.on && !mis.stop ? Math.sin(time * 14 + q.i) * 0.16 : 0; drawDuck(q.x, q.y - (q.i ? hop * 0.7 : hop), q.a + wad, q.i ? '#ffe066' : '#ffffff', q.i ? 0.85 : 1.35); }
+}
+function drawMisAir() {           // maşınların üstündə: sərnişin, buludcuq və ox
+  for (const c of cars) if (c.pax && c.visible) emo(c.pax, c.x - Math.cos(c.a) * U * 0.05, c.y - U * 0.04, U * 0.42);
+  if (!mis) return;
+  const m = mis, far = Math.max(1, 0.62 / Z), s = U * 0.72 * far * (m.age < 0.4 ? easeBack(clamp(m.age / 0.4, 0.05, 1)) : 1) * (1 + 0.04 * Math.sin(time * 5));
+  const icon = (x, y, k) => misIcon(m, x, y, k), stay = (x, y, k) => emo('\u270B', x, y, k * 0.86);
+  if (m.car) bubble(m.car.x, m.car.y - U * 0.34, s, icon);
+  else if (m.key === 'taxi') bubble(m.pax.x, m.pax.y - U * 0.34, s, icon);
+  else if (m.key === 'ducks') { const q = duckRow()[0]; if (q && m.stop) bubble(q.x - U * 0.72, q.y - U * 0.02, s, stay); }     // yanda ki, ördək balaları görünsün
+  if (m.key === 'fuel') downArrow(T.fuel.x, T.fuel.y - U * 0.1, far);
+  else if (m.key === 'wash') downArrow(T.wash.x, T.wash.y - U * 0.62, far);
+  else if (m.key === 'taxi' && m.car) downArrow(m.house.x, m.house.y - U * 0.3, far);
+  else if (m.key === 'goal') downArrow(ball.x, ball.y - U * 0.26, far);
+}
+function cardGeom() { return { x: U * 0.2, y: U * 0.14, w: U * 1.78, h: U * 0.94 }; }
+function drawCard() {             // sol yuxarıda: tapşırıq şəkillə (yazı valideyn üçündür)
+  if (!mis) return;
+  const m = mis, g = cardGeom(), sl = m.age < 0.5 ? 1 - easeOut(m.age / 0.5) : 0, x = g.x - sl * (g.w + U * 0.4), cy = g.y + g.h * 0.4, L = U * 0.56;
+  ctx.save();
+  rr(ctx, x, g.y + U * 0.04, g.w, g.h, U * 0.16); ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fill();
+  rr(ctx, x, g.y, g.w, g.h, U * 0.16); ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill(); ctx.lineWidth = Math.max(2, U * 0.035); ctx.strokeStyle = '#7048e8'; ctx.stroke();
+  if (m.need > 1) {               // sayılan missiya: neçəsi qalıb
+    const gap = Math.min(U * 0.46, (g.w - U * 0.1) / m.need), s = gap * 1.12;
+    for (let i = 0; i < m.need; i++) {
+      const px = x + g.w / 2 + (i - (m.need - 1) / 2) * gap, on = i < m.n;
+      ctx.globalAlpha = on ? 1 : 0.38; misIcon(m, px, cy, s * (on && i === m.n - 1 ? 1 + 0.4 * m.bump : 1)); ctx.globalAlpha = 1;
+      if (on) { const r = s * 0.2; ctx.beginPath(); ctx.arc(px + s * 0.22, cy + s * 0.24, r, 0, TAU); ctx.fillStyle = '#2f9e44'; ctx.fill(); ctx.beginPath(); ctx.moveTo(px + s * 0.13, cy + s * 0.24); ctx.lineTo(px + s * 0.2, cy + s * 0.32); ctx.lineTo(px + s * 0.32, cy + s * 0.16); ctx.lineWidth = r * 0.35; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#ffffff'; ctx.stroke(); }
+    }
+  } else {
+    const lx = x + g.w * 0.25, rx = x + g.w * 0.77, mx = x + g.w * 0.52, ar = U * 0.1;
+    if (m.key === 'taxi') emo(m.who, lx, cy, L * 0.84); else if (m.key === 'ducks') emo('\u270B', lx, cy, L * 0.8); else miniCar(m.car, lx, cy, L * 1.1);
+    ctx.beginPath(); ctx.moveTo(mx - ar, cy - ar); ctx.lineTo(mx + ar * 0.5, cy); ctx.lineTo(mx - ar, cy + ar); ctx.lineWidth = U * 0.06; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#7048e8'; ctx.stroke();
+    misIcon(m, rx, cy, L * (1 + 0.06 * Math.sin(time * 5)));
+  }
+  let fs = Math.max(11, U * 0.165); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 ${fs}px ${TITLE_FONT}`;
+  const tw = ctx.measureText(m.tip).width; if (tw > g.w - U * 0.16) { fs *= (g.w - U * 0.16) / tw; ctx.font = `800 ${fs}px ${TITLE_FONT}`; }
+  ctx.fillStyle = '#4a2fb0'; ctx.fillText(m.tip, x + g.w / 2, g.y + g.h * 0.85);
+  ctx.restore();
+}
+function hitCard(p) { const g = cardGeom(); return !!mis && p.x > g.x && p.x < g.x + g.w && p.y > g.y && p.y < g.y + g.h; }
+function tapCard() {              // karta toxunanda kamera növbə ilə maşına və hədəfə baxır, səs tapşırığı təkrar deyir
+  const t = misTarget(), c = mis.car; mis.side = !mis.side; const o = c && !mis.side ? c : t || c; if (!o) return;
+  cam.goto = { x: o.x, y: o.y }; cam.focus = null; snd.click(); say(mis.txt);
+}
+// ---------- albom ----------
+function albGeom() { const b = btnGeom(); return { x: b.x + b.r * 2.4, y: b.y, r: b.r }; }
+function hitAlb(p) { const b = albGeom(); return mode === 'table' && Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.15; }
+function drawAlbBtn() {
+  const b = albGeom(), r = b.r * (1 + 0.25 * Math.sin(albB * Math.PI));
+  ctx.save(); ctx.translate(b.x, b.y);
+  ctx.beginPath(); ctx.arc(0, r * 0.1, r, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * 0.12; ctx.strokeStyle = '#7048e8'; ctx.stroke();
+  emo('\u{1F4D2}', 0, 0, r * 1.05);
+  if (stickN > 0) { const q = r * 0.4; ctx.beginPath(); ctx.arc(r * 0.72, -r * 0.7, q, 0, TAU); ctx.fillStyle = '#7048e8'; ctx.fill(); ctx.font = `900 ${q * 1.15}px ${TITLE_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.fillText(String(stickN), r * 0.72, -r * 0.67); }
+  ctx.restore();
+}
+function openAlbum() {
+  for (const r of pointers.values()) dropRec(r);
+  for (const c of cars) { c.held = null; c.vx = 0; c.vy = 0; }
+  album = { t: 0, tap: -1, tapT: 0 }; pinch = null; snd.pop();
+}
+function albumGeom() {
+  const h = H * 0.92, w = Math.min(W * 0.94, h * 1.9), x = (W - w) / 2, y = (H - h) / 2, cw = w * 0.94 / 8, ch = h * 0.6 / 3, items = [];
+  for (let i = 0; i < STICK.length; i++) items.push({ i, x: x + w * 0.03 + cw * (i % 8 + 0.5), y: y + h * 0.05 + ch * (Math.floor(i / 8) + 0.5), s: Math.min(cw, ch) * 0.82 });
+  const nw = cars.filter(c => c.need), vwd = w * 0.94 / nw.length;
+  nw.forEach((c, k) => items.push({ i: 100 + k, car: c, x: x + w * 0.03 + vwd * (k + 0.5), y: y + h * 0.8, s: Math.min(vwd * 0.6, h * 0.28) }));
+  const r = Math.max(20, h * 0.065); return { x, y, w, h, items, cx: x + w - r * 0.7, cy: y + r * 0.7, cr: r };
+}
+function drawAlbum() {
+  if (!album) return;
+  const g = albumGeom(), k = easeOut(clamp(album.t / 0.25, 0, 1));
+  ctx.save(); ctx.fillStyle = `rgba(20,20,40,${0.5 * k})`; ctx.fillRect(0, 0, W, H);
+  ctx.translate(W / 2, H / 2); ctx.scale(0.85 + 0.15 * k, 0.85 + 0.15 * k); ctx.translate(-W / 2, -H / 2); ctx.globalAlpha = k;
+  rr(ctx, g.x, g.y, g.w, g.h, g.h * 0.06); ctx.fillStyle = '#fff8e7'; ctx.fill(); ctx.lineWidth = g.h * 0.016; ctx.strokeStyle = '#7048e8'; ctx.stroke();
+  for (const q of g.items) {
+    const wob = album.tap === q.i && album.tapT > 0 ? 1 + 0.3 * Math.sin(album.tapT * Math.PI) : 1;
+    if (!q.car) {
+      const on = q.i < stickN, r = q.s * 0.5;
+      ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, TAU); ctx.fillStyle = on ? '#ffffff' : 'rgba(0,0,0,0.05)'; ctx.fill();
+      ctx.lineWidth = r * 0.07; ctx.strokeStyle = on ? (stickN >= STICK.length + q.i + 1 ? '#fab005' : '#b197fc') : 'rgba(0,0,0,0.16)'; if (!on) ctx.setLineDash([r * 0.2, r * 0.18]); ctx.stroke(); ctx.setLineDash([]);
+      if (on) emo(STICK[q.i], q.x, q.y, r * 1.25 * wob);
+    } else {
+      const c = q.car, on = stickN >= c.need, w = q.s * 1.5, h = q.s * 0.98;
+      rr(ctx, q.x - w / 2, q.y - h / 2, w, h, h * 0.16); ctx.fillStyle = on ? '#e5f7e8' : '#ece8dd'; ctx.fill(); ctx.lineWidth = h * 0.03; ctx.strokeStyle = on ? '#2f9e44' : 'rgba(0,0,0,0.18)'; ctx.stroke();
+      ctx.globalAlpha = k * (on ? 1 : 0.28); miniCar(c, q.x, q.y - (on ? 0 : h * 0.12), q.s * 1.12 * wob); ctx.globalAlpha = k;
+      if (!on) for (let j = 0; j < 3; j++) { starPath(ctx, q.x + (j - 1) * h * 0.26, q.y + h * 0.31, h * 0.11); const f = stickN - (c.need - 3) > j; ctx.fillStyle = f ? '#ffd43b' : '#ffffff'; ctx.fill(); ctx.lineWidth = h * 0.02; ctx.strokeStyle = f ? '#e8a100' : 'rgba(0,0,0,0.25)'; ctx.stroke(); }
+    }
+  }
+  const r = g.cr; ctx.beginPath(); ctx.arc(g.cx, g.cy, r, 0, TAU); ctx.fillStyle = '#ff6b6b'; ctx.fill(); ctx.lineWidth = r * 0.14; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(g.cx - r * 0.36, g.cy - r * 0.36); ctx.lineTo(g.cx + r * 0.36, g.cy + r * 0.36); ctx.moveTo(g.cx + r * 0.36, g.cy - r * 0.36); ctx.lineTo(g.cx - r * 0.36, g.cy + r * 0.36); ctx.lineWidth = r * 0.2; ctx.lineCap = 'round'; ctx.stroke();
+  ctx.restore();
+}
+function tapAlbum(p) {
+  const g = albumGeom(), q = g.items.find(o => Math.hypot(p.x - o.x, p.y - o.y) < o.s * 0.6);
+  if (Math.hypot(p.x - g.cx, p.y - g.cy) < g.cr * 1.4 || p.x < g.x || p.x > g.x + g.w || p.y < g.y || p.y > g.y + g.h) { album = null; snd.click(); return; }
+  if (!q) return;
+  album.tap = q.i; album.tapT = 1;
+  if (q.car) { if (stickN >= q.car.need) snd.siren(q.car.horn); else snd.bloop(); } else if (q.i < stickN) snd.note(q.i % 8); else snd.bloop();
+}
+function drawReward() {           // qazanılan şəkil: ortada böyüyür, sonra alboma uçur
+  if (!reward || reward.t < 0) return;
+  const t = reward.t, b = albGeom(), f = easeOut(clamp((t - 2) / 0.7, 0, 1)), s0 = Math.min(H * 0.46, U * 2), sc = easeBack(clamp(t / 0.45, 0, 1));
+  const x = lerp(W / 2, b.x, f), y = lerp(H * 0.52, b.y, f) - Math.sin(f * Math.PI) * U * 0.5, s = lerp(s0, b.r * 1.2, f) * sc; if (s < 2) return;
+  ctx.save(); ctx.translate(x, y); ctx.globalAlpha = 1 - f; ctx.rotate(time * 0.5); ctx.fillStyle = 'rgba(255,221,87,0.5)';
+  for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.95, -s * 0.1); ctx.lineTo(s * 0.95, s * 0.1); ctx.closePath(); ctx.fill(); }
+  ctx.restore();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(time * 3) * 0.08);
+  ctx.beginPath(); ctx.arc(0, s * 0.03, s * 0.52, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, s * 0.5, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = s * 0.05; ctx.strokeStyle = '#7048e8'; ctx.stroke();
+  emo(STICK[reward.i], 0, 0, s * 0.62); ctx.restore();
 }
 
 // ====================================================================
@@ -1678,7 +2171,7 @@ function resolveGarage(c, g) {
     dropPointerOf(c);
     c.y = g.y + g.h * 0.9 + 2; c.vy = U * 5.5; c.vx = rand(-1, 1) * U * 1.5;
     c.wrong++; round.wrongs++; g.shakeT = 0.45;
-    snd.bloop();
+    snd.bloop(); talk('w_' + c.key, 2.5);
     if (c.wrong >= 2) { const t = garages.find(q => q.key === c.key); if (t) t.pulseT = 2.2; }   // iki dəfədən sonra ipucu
   }
 }
@@ -1708,9 +2201,13 @@ function update(dt) {
   if (trans) {
     trans.t += dt;
     if (!trans.done && trans.t >= trans.d / 2) { trans.done = true; enter(trans.to); }
-    if (trans.t >= trans.d) trans = null;
+    if (trans.t >= trans.d) {
+      trans = null;
+      if (mode === 'table') for (const r of [...pointers.values()]) if (r.wait) { r.wait = false; r.pan = true; r.lx = r.x; r.ly = r.y; tryPinch(r); }      // masa açılarkən qoyulan barmaqlar da işləsin
+    }
   }
   if (mode === 'start') return;
+  if (album) { album.t += dt; if (album.tapT > 0) album.tapT = Math.max(0, album.tapT - dt / 0.4); return; }      // albom açıqdır: şəhər gözləyir
 
   physics(dt / 2); physics(dt / 2);
 
@@ -1733,6 +2230,7 @@ function update(dt) {
     }
     if (c.bounce > 0) c.bounce = Math.max(0, c.bounce - dt / 0.35);
     if (c.lights > 0) c.lights = Math.max(0, c.lights - dt / 0.6);
+    if (c.flash > 0) c.flash = Math.max(0, c.flash - dt);
     if (c.anim && c.g) {
       c.anim.t = Math.min(1, c.anim.t + dt / 0.4);
       const e = easeOut(c.anim.t);
@@ -1767,7 +2265,7 @@ function update(dt) {
     } else {
       hint = null;
       round.doneT += dt;
-      if (!round.cheered && round.doneT > 0.45) { round.cheered = true; snd.fanfare(); confetti(); fireworks(4); say('Afərin!'); for (const c of cars) if (c.parked) { c.bounce = 1; c.lights = 1; } }
+      if (!round.cheered && round.doneT > 0.45) { round.cheered = true; snd.fanfare(); confetti(); fireworks(4); talk('bravo'); for (const c of cars) if (c.parked) { c.bounce = 1; c.lights = 1; } }
       if (round.doneT > 3.7 && !trans) nextRound();
     }
   }
@@ -1798,7 +2296,8 @@ function pickCar(p, touch) {
   return best;
 }
 function honk(c) {
-  snd.honk(c.idx); c.bounce = 1; c.lights = 1;
+  if (c.horn) { snd.siren(c.horn); c.flash = 2.6; } else snd.honk(c.idx);
+  c.bounce = 1; c.lights = 1;
   const fx = c.x + Math.cos(c.a) * U * 0.5, fy = c.y + Math.sin(c.a) * U * 0.5;      // burnundan səs dalğaları
   ringFx(fx, fy, U * 0.35, 'rgba(255,183,3,0.9)'); ringFx(fx, fy, U * 0.6, 'rgba(255,183,3,0.55)', 0.6);
 }
@@ -1812,7 +2311,7 @@ function dropRec(rec) {            // barmağı oyundan ayır: tutduğu maşın 
   const c = rec.car;
   if (c && c.held != null && pointers.get(c.held) === rec) { c.held = null; c.vx = 0; c.vy = 0; }
   if (rec.btn) btnDown = false;
-  rec.car = null; rec.dropped = true; rec.pan = false; rec.btn = false; rec.zoom = 0; rec.ui = false;
+  rec.car = null; rec.dropped = true; rec.pan = false; rec.btn = false; rec.zoom = 0; rec.ui = false; rec.alb = false;
 }
 // İki barmaqla böyütmə. Hər iki barmaq boş yerdədirsə həmişə, maşın, nişan və ya düymə üstündədirsə yalnız demək olar eyni anda toxunanda başlayır.
 // İki ayrı maşın iki əllə tutulubsa və ya maşın artıq sürülürsə, böyütmə yox, sürmək davam edir.
@@ -1849,11 +2348,14 @@ function onDown(e) {
   idleT = 0; hint = null;
   const rec = { x: p.x, y: p.y, sx: p.x, sy: p.y, t0: performance.now(), moved: false, car: null, btn: false, start: false, dropped: false, touch: e.pointerType === 'touch', pan: false, zoom: 0, zoomed: false, ui: false };
   pointers.set(e.pointerId, rec);
-  if (trans) { rec.dropped = true; return; }
+  if (trans) { rec.dropped = true; rec.wait = rec.touch; return; }
+  if (album) { rec.dropped = true; if (album.t > 0.25) tapAlbum(p); return; }
   if (mode === 'start') { rec.start = true; return; }
   if (hitBtn(p)) { rec.btn = true; btnDown = true; tryPinch(rec); return; }
   const zb = mode === 'table' && hitZoom(p);
   if (zb) { rec.zoom = zb.dir; snd.click(); tryPinch(rec); return; }
+  if (hitAlb(p)) { rec.alb = true; rec.ui = true; tryPinch(rec); return; }
+  if (mode === 'table' && hitCard(p)) { rec.dropped = true; rec.ui = true; tapCard(); tryPinch(rec); return; }
   if (mode === 'table') {         // kiçik xəritəyə və ya kənardakı nişana klik: kamera oraya gedir
     const mg = miniGeom();
     if (miniOn() && p.x > mg.x && p.x < mg.x + mg.w && p.y > mg.y && p.y < mg.y + mg.h) { cam.goto = { x: (p.x - mg.x) / mg.k, y: (p.y - mg.y) / mg.k }; cam.focus = null; rec.dropped = true; rec.ui = true; snd.click(); tryPinch(rec); return; }
@@ -1894,6 +2396,7 @@ function onUp(e, cancelled) {
     if (!cancelled && hitBtn(p)) go(mode === 'table' ? 'garage' : 'table');
     return;
   }
+  if (rec.alb) { if (!cancelled && !album && hitAlb(p)) openAlbum(); return; }
   if (rec.start) {
     if (!cancelled && mode === 'start') {
       try {                                 // tam ekran: uşaq oyundan kənara klikləməsin (çıxmaq üçün Esc)
@@ -1922,16 +2425,76 @@ cv.addEventListener('pointercancel', e => onUp(e, true));
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mouse.on = false; });
 cv.addEventListener('wheel', e => {            // siçanın təkəri də masanı sürüşdürür
   e.preventDefault();
-  if (mode !== 'table') return;
+  if (mode !== 'table' || album) return;
   if (e.ctrlKey) { const p = toWorld(e.clientX, e.clientY); zoomAt(Z * Math.exp(-clamp(e.deltaY, -60, 60) * 0.01), p.x, p.y); zoomGoal = Z; keepZoom(); return; }   // Ctrl + təkər və ya noutbukun toxunma lövhəsi
   if (ROT) return;
   cam.x += (e.deltaX + (e.shiftKey ? e.deltaY : 0)) / Z; cam.y += (e.shiftKey ? 0 : e.deltaY) / Z; cam.goto = null; cam.focus = null; clampCam();
 }, { passive: false });
 for (const ev of ['contextmenu', 'gesturestart', 'dblclick', 'selectstart']) document.addEventListener(ev, e => e.preventDefault());
-document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (!(e.target.closest && e.target.closest('#ses'))) e.preventDefault(); }, { passive: false });
 document.addEventListener('visibilitychange', () => { if (AC) { try { document.hidden ? AC.suspend() : AC.resume(); } catch (e) {} } });
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+// ====================================================================
+//  VALİDEYNİN SƏSYAZMA PƏNCƏRƏSİ (yalnız başlanğıc ekranında; açmaq üçün düyməni 1,5 saniyə basıb saxlamaq lazımdır)
+// ====================================================================
+{
+  const open = document.getElementById('sesAc'), box = document.getElementById('ses'), list = box.querySelector('ul'), note = document.getElementById('sesQeyd'), note0 = note.textContent;
+  let holdT = 0, raf = 0, rec = null;
+  const hold = () => { const k = Math.min(1, (performance.now() - holdT) / 1500); open.style.setProperty('--dol', k * 100 + '%'); if (k >= 1) { stopHold(); show(); } else raf = requestAnimationFrame(hold); };
+  const stopHold = () => { cancelAnimationFrame(raf); raf = 0; open.style.setProperty('--dol', '0%'); };
+  open.addEventListener('pointerdown', e => { e.preventDefault(); audioInit(); holdT = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(hold); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) open.addEventListener(ev, () => { if (raf) { stopHold(); open.textContent = '🎤 Basıb saxlayın'; setTimeout(() => { open.textContent = '🎤 Valideyn səsi'; }, 1800); } });
+  open.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); audioInit(); show(); } });
+  setInterval(() => { open.style.display = mode === 'start' && !trans ? '' : 'none'; }, 200);
+  function show() { note.textContent = note0; draw(); box.style.display = 'block'; }
+  function hide() { if (rec) rec.cancel(); if (voiceSrc) { try { voiceSrc.stop(); } catch (e) { /* keç */ } } box.style.display = 'none'; }
+  function draw() {
+    const top = list.scrollTop; list.innerHTML = '';
+    for (const [key, text, when] of VOICES) {
+      const li = document.createElement('li'), t = document.createElement('span'), sm = document.createElement('small'), has = voiceRaw.has(key), on = rec && rec.key === key;
+      sm.textContent = when; t.append(`«${NAMED ? CALL : '(uşağın adı), '}${text}»`, sm); li.append(t);
+      for (const [cls, icon, label, hid, fn] of [['yaz' + (on ? ' on' : ''), on ? '⏹' : '🎤', on ? 'Dayandır' : 'Yaz', false, () => (on ? rec && rec.stop() : start(key))], ['', '▶', 'Dinlə', !has || on, async () => { audioInit(); const v = await voiceReady(key).catch(() => null); if (v) voicePlay(v); }], ['', '🗑', 'Sil', !has || on, () => remove(key)]]) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = icon; b.title = label; b.setAttribute('aria-label', label + ': ' + text); b.hidden = hid; b.onclick = fn; li.append(b);
+      }
+      list.append(li);
+    }
+    list.scrollTop = top;
+  }
+  function remove(key) {
+    if (!confirm('Bu səs silinsin?')) return;
+    voiceRaw.delete(key); voiceBuf.delete(key); voiceStore('readwrite', st => { st.delete(key); }).catch(() => {}); draw();
+  }
+  async function start(key) {
+    if (rec) { rec.cancel(); }
+    audioInit(); let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+    catch (e) { note.textContent = 'Mikrofon açılmadı. Brauzer soruşanda «İcazə ver» seçin. İcazə əvvəl rədd edilibsə, onu brauzerin sayt ayarlarından açın.'; return; }
+    if (box.style.display !== 'block' || rec) { stream.getTracks().forEach(t => t.stop()); return; }
+    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)), chunks = [];
+    const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); let keep = true;
+    const timer = setTimeout(() => me.stop(), 6000);              // ən çoxu 6 saniyə
+    const me = rec = { key, stop() { if (mr.state !== 'inactive') mr.stop(); }, cancel() { keep = false; me.stop(); } };
+    mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    mr.onstop = async () => {
+      clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); if (rec === me) rec = null;
+      if (keep) { note.textContent = 'Yadda saxlanılır…'; draw(); }
+      if (keep && chunks.length) {
+        const old = voiceRaw.get(key);
+        try {
+          const ab = await new Blob(chunks, { type: mr.mimeType }).arrayBuffer(); voiceRaw.set(key, ab); voiceBuf.delete(key);
+          const v = await voiceReady(key); await voiceStore('readwrite', st => { st.put(ab, key); });
+          note.textContent = 'Yazıldı və yadda saxlanıldı. İndi səslənir.'; if (v) voicePlay(v);
+          if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+        } catch (e) { voiceBuf.delete(key); if (old) { voiceRaw.set(key, old); voiceReady(key).catch(() => {}); } else voiceRaw.delete(key); note.textContent = 'Səs yadda saxlanılmadı. Bir də yoxlayın.'; }
+      }
+      draw();
+    };
+    mr.start(); note.textContent = 'Yazılır… Deyib bitirəndə qara düyməyə basın.'; draw();
+  }
+  box.querySelector('.bagla').onclick = hide;
+}
 
 // ====================================================================
 //  DÖVR
@@ -1948,6 +2511,9 @@ requestAnimationFrame(frame);
 
 // Yoxlama üçün (oyuna təsir etmir)
 window.__ms = { get Z() { return Z; }, get zoomGoal() { return zoomGoal; }, get pinch() { return !!pinch; }, zoomGeom, clampZ, cars, ball, cones, props, T, popups, pointers, light, mouse, cam, road, chips, roadAt, miniGeom, get world() { return { WW, WH }; }, balloons, flyers, fwQueue, parts, get shake() { return shake; }, get trk() { return trk; }, get eng() { return !!eng; }, get fuelT() { return fuelT; }, get stars() { return stars; }, get starGot() { return starGot; }, get starN() { return starN; }, get goals() { return goals; }, get voice() { return azVoice ? azVoice.name : null; }, get mode() { return mode; }, get garages() { return garages; }, get round() { return round; }, get level() { return level; }, get dims() { return { W, H, U, ROT }; }, go,
+  get mis() { return mis; }, set misWait(v) { misWait = v; }, get misWait() { return misWait; }, get reward() { return reward; }, get album() { return album; }, get stickN() { return stickN; }, set stickN(v) { stickN = v; }, get misLv() { return misLv; }, get trans() { return !!trans; },
+  talk, voiceRaw, voiceBuf, VOICES, get lastTalk() { return lastTalk; }, set lastTalk(v) { lastTalk = v; }, get talking() { return !!voiceSrc; },
+  startMis, nextMis, misTarget, duckRow, cardGeom, albGeom, albumGeom, MIS_ORDER,
   step(n = 60, dt = 1 / 60) { for (let i = 0; i < n; i++) { time += dt; update(dt); } render(); } };
 })();
 </script>
